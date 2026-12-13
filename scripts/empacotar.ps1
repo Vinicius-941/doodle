@@ -19,6 +19,9 @@ if (Test-Path $destino) { Remove-Item $destino -Recurse -Force }
 New-Item -ItemType Directory $destino -Force | Out-Null
 
 Copy-Item $doodle $destino
+New-Item -ItemType Directory (Join-Path $destino "scripts") -Force | Out-Null
+Copy-Item (Join-Path $PSScriptRoot "catalogo-local.ps1") (Join-Path $destino "scripts\catalogo-local.ps1")
+if (Test-Path (Join-Path $raiz "loja.pub")) { Copy-Item (Join-Path $raiz "loja.pub") $destino }
 Copy-Item (Join-Path $raiz "firmware") (Join-Path $destino "firmware") -Recurse
 New-Item -ItemType Directory (Join-Path $destino "sdk") -Force | Out-Null
 Copy-Item (Join-Path $raiz "sdk\prefabs") (Join-Path $destino "sdk\prefabs") -Recurse
@@ -56,9 +59,13 @@ Para ligar, e so abrir doodle.exe. Nao precisa instalar nada.
 A lista de botoes tambem esta no console, em Configuracoes > Controles.
 Para fechar o console, use "Desligar o console", na coluna Configuracoes.
 
-A tela do console tem 320 x 180 pixels e roda a 60 quadros por segundo.
+A tela do console tem 320 x 180 pixels e o simulador roda sincronizado com o monitor (normalmente 60 quadros por segundo).
 Os jogos ficam em games\, um por pasta; os saves, em saves\.
-A loja procura o servidor gravado em saves\sistema.sav (padrao http://localhost:8080).
+A loja procura o endereco gravado em saves\sistema.sav (padrao http://localhost:8080; tambem aceita file:///C:/... para catalogo local).
+
+Para instalar um catalogo gratuito sem internet, copie o catalogo e suas pastas para esta pasta e rode:
+  powershell -ExecutionPolicy Bypass -File scripts\catalogo-local.ps1 -Catalogo .\catalogo -Listar
+  powershell -ExecutionPolicy Bypass -File scripts\catalogo-local.ps1 -Catalogo .\catalogo -Instalar quadrado
 "@
 $leiame | Out-File (Join-Path $destino "LEIAME.txt") -Encoding utf8
 

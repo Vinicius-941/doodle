@@ -71,6 +71,12 @@ python -m http.server 8080 --directory store-backend\loja
 No console, a terceira coluna do menu lista o catálogo: **A** instala (ou abre, se já estiver instalado) e
 **X** atualiza a lista. Detalhes do formato em [store-backend/README.md](store-backend/README.md).
 
+Para instalar sem rede a partir de uma pasta de catálogo já publicada, use
+`scripts/catalogo-local.ps1 -Catalogo <pasta> -Listar` e depois
+`scripts/catalogo-local.ps1 -Catalogo <pasta> -Instalar <id>`. O empacotador inclui esse auxiliar na
+pasta entregue; a instalação local não substitui jogos que já existem. A Loja visual também aceita uma
+URI `file:///C:/caminho/catalogo` no campo Loja das Configurações para navegar no catálogo local.
+
 ## Controles
 
 Setas controlam o direcional; **Z / X / A / S** correspondem aos botões
@@ -94,3 +100,9 @@ do controle de versão.
 
 Veja o [manual da linguagem Doo e do SDK](docs/manual.md) para as APIs,
 exemplos de uso e limitações atuais.
+
+Veja também o [plano do ecossistema](docs/ecossistema.md), que separa o que já está implementado
+da proposta de evolução para o emulador Windows e um futuro portátil.
+
+Para o fluxo de instalação sem rede a partir de uma pasta de catálogo, consulte
+[store-backend/README.md](store-backend/README.md).

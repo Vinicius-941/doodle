@@ -11,7 +11,9 @@ var bTema
 var cLoja
 var bTela
 var bControles
+var bRelogio
 var controles        // a tela de controles (Controles.doo)
+var relogio          // tela de data e fuso
 var urlSalva = ""    // último endereço guardado, para saber quando mudou de verdade
 var resumo = ""      // quantos jogos e quanto ocupam; medir disco é caro, então só ao abrir
 
@@ -22,10 +24,11 @@ function create() {
     sVolume = canvas.slider("Volume", 20, 34, 280, 0, 100, save_get("volume", 80))
     bTema = canvas.button("Tema", 20, 60, 280, 18)
     cLoja = canvas.field("Loja", 20, 86, 280, save_get("loja", "http://localhost:8080"))
-    cLoja.max = 60
+    cLoja.max = 240
     urlSalva = cLoja.value
-    bTela = canvas.button("Tela cheia", 20, 112, 136, 18)
-    bControles = canvas.button("Controles", 164, 112, 136, 18)
+    bRelogio = canvas.button("Relógio", 20, 112, 88, 18)
+    bTela = canvas.button("Tela cheia", 116, 112, 88, 18)
+    bControles = canvas.button("Controles", 212, 112, 88, 18)
 }
 
 function abrir() {
@@ -50,9 +53,13 @@ function voltar() {   // a tela de controles fechou
     audio_play_tone(520, 50)
 }
 
+function relogioVoltou() {   // a tela de relógio fechou
+    voltar()
+}
+
 function step() {
     if (!aberta) { return }
-    if (controles && controles.aberta) { return }
+    if ((controles && controles.aberta) || (relogio && relogio.aberta)) { return }
     if (!canvas.active && !button_check(btn_a) && !button_check(btn_b)) { canvas.active = true }
     bTema.text = "Tema: " + xmb.temaNomes[xmb.tema]
     bTela.text = "Tela cheia: não"
@@ -79,6 +86,17 @@ function step() {
         controles.abrir()
         audio_play_tone(880, 60)
     }
+    if (bRelogio.clicked) {
+        if (!relogio) {
+            relogio = instance_create(Relogio)
+            relogio.config = self
+            relogio.xmb = xmb
+        }
+        canvas.visible = false
+        canvas.active = false
+        relogio.abrir()
+        audio_play_tone(880, 60)
+    }
     if (bTema.clicked) {
         xmb.tema = (xmb.tema + 1) % array_length(xmb.temaNomes)
         save_set("tema", xmb.tema)
@@ -95,12 +113,13 @@ function step() {
 }
 
 function draw() {
-    if (!aberta || (controles && controles.aberta)) { return }
+    if (!aberta || (controles && controles.aberta) || (relogio && relogio.aberta)) { return }
     xmb.fundoApp("CONFIGURAÇÕES", "Doodle 0.1")
 
-    draw_text(20, 135, "Tela 320 x 180 (16:9) a 60 quadros por segundo", 9, 0xD8DCE4, 0.9)
-    draw_text(20, 145, resumo + "   " + estadoLoja(), 9, 0xD8DCE4, 0.9)
-    draw_text(20, 155, "Linguagem Doo, no formato da GML", 9, 0xD8DCE4, 0.9)
+    draw_text(20, 126, "Loja: http:// ou file:///C:/... (catálogo offline)", 9, 0xD8DCE4, 0.9)
+    draw_text(20, 136, "Tela 320 x 180 (16:9); ritmo definido por jogo", 9, 0xD8DCE4, 0.9)
+    draw_text(20, 146, resumo + "   " + estadoLoja(), 9, 0xD8DCE4, 0.9)
+    draw_text(20, 156, "Linguagem Doo, no formato da GML", 9, 0xD8DCE4, 0.9)
 
     var dica = "A altera   Esq/Dir ajusta   B volta"
     if (cLoja.holding()) { dica = "Escrevendo o endereço da loja" }

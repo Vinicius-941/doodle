@@ -1,4 +1,5 @@
 #include "net.h"
+#include "local_file.h"
 
 #include <windows.h>
 #include <winhttp.h>
@@ -28,6 +29,7 @@ std::wstring widen(const std::string& s) {
 }  // namespace
 
 std::string net::get(const std::string& url, size_t maxBytes) {
+    if (auto local = doodle::local_file::get(url, maxBytes)) return *local;
     std::wstring wurl = widen(url);
     wchar_t host[256] = {}, path[2048] = {};
     URL_COMPONENTS uc = {sizeof uc};

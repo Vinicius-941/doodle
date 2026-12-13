@@ -22,6 +22,7 @@ target_link_libraries(sdk PUBLIC doo)
 # so editing a .doo only needs a relaunch from the menu, not a rebuild.
 add_executable(doodle simulator/main.cpp simulator/net.cpp simulator/assinatura.cpp)
 target_link_libraries(doodle PRIVATE sdk opengl32 glu32 xaudio2 xinput windowscodecs ole32 winhttp mfplat mfreadwrite mfuuid bcrypt)
+target_include_directories(doodle PRIVATE engine)
 target_compile_definitions(doodle PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}" UNICODE _UNICODE NOMINMAX)
 
 enable_testing()
@@ -30,3 +31,24 @@ target_link_libraries(doo_test PRIVATE sdk)
 target_compile_definitions(doo_test PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")  # tests the SDK prefabs too
 add_test(NAME doo_test COMMAND doo_test)
 add_test(NAME doo_check COMMAND doodle --check)
+
+# Portable host/session contract checks; this target has no Windows or graphics/audio dependencies.
+add_executable(program_session_test tests/program_session_test.cpp)
+target_link_libraries(program_session_test PRIVATE sdk)
+target_include_directories(program_session_test PRIVATE engine)
+add_test(NAME program_session_test COMMAND program_session_test)
+
+# Offline file:// reader used by the Windows store adapter; this test has no network dependency.
+add_executable(local_file_test tests/local_file_test.cpp)
+target_include_directories(local_file_test PRIVATE simulator)
+add_test(NAME local_file_test COMMAND local_file_test)
+
+add_executable(frame_pacing_test tests/frame_pacing_test.cpp)
+target_include_directories(frame_pacing_test PRIVATE sdk)
+add_test(NAME frame_pacing_test COMMAND frame_pacing_test)
+add_executable(wall_clock_test tests/wall_clock_test.cpp)
+target_include_directories(wall_clock_test PRIVATE sdk)
+add_test(NAME wall_clock_test COMMAND wall_clock_test)
+add_executable(memory_ledger_test tests/memory_ledger_test.cpp)
+target_include_directories(memory_ledger_test PRIVATE sdk)
+add_test(NAME memory_ledger_test COMMAND memory_ledger_test)

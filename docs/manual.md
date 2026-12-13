@@ -36,9 +36,10 @@ O Doodle é um console com linguagem própria, a **Doo**. As peças:
 | Firmware | `firmware/` | O sistema do console (boot e menu estilo XMB), escrito em Doo |
 | Jogos | `games/` | Uma pasta por jogo |
 
-A tela do console tem **320 × 180** pixels (16:9) e roda a **60 quadros por segundo**. O jogo desenha nesses
-pixels e o simulador amplia por um número inteiro de vezes, sem suavizar: o pixel do console aparece como
-pixel. Esses limites são escolha de projeto, não acidente — a seção 15 lista todos.
+A tela do console tem **320 × 180** pixels (16:9). Por padrão, o simulador acompanha o vsync do monitor
+(normalmente 60 quadros por segundo); o campo `fps:` em `info.txt` pode pedir um ritmo por jogo ou `0`
+para deixar a execução livre (seção 3). O jogo desenha nesses pixels e o simulador amplia por um número
+inteiro de vezes, sem suavizar: o pixel do console aparece como pixel. Os limites atuais estão na seção 15.
 
 ## 2. Compilar e rodar
 
@@ -104,7 +105,7 @@ tarja preta, então o jogo não precisa saber o tamanho do monitor.
 games/meu-jogo/
   main.doo        objeto raiz do jogo (obrigatório)
   Inimigo.doo     outros objetos: um objeto por arquivo
-  info.txt        titulo: Meu Jogo
+  info.txt        titulo: Meu Jogo; fps: 60
   icon.png        ícone do menu, 160 x 88
   pulo.wav        sons, imagens, modelos... (caminhos relativos à pasta)
 ```
@@ -113,7 +114,10 @@ games/meu-jogo/
 - O objeto de `main.doo` é a **raiz**: é criado quando o jogo abre. Se a raiz se destruir (`instance_destroy()`),
   o jogo fecha e o console volta ao menu.
 - Todos os `.doo` da pasta são compilados juntos, então os objetos se enxergam pelo nome (`instance_create(Inimigo, pos)`).
-- `info.txt`: a linha `titulo:` é o nome mostrado no menu (sem ela, aparece o id).
+- `info.txt`: `titulo:` é o nome mostrado no menu (sem ela, aparece o id). Opcionalmente, `fps:` escolhe
+  o ritmo deste jogo: `0` deixa a execução livre; qualquer inteiro positivo pede aquele alvo ao host
+  (30 e 60 são exemplos). Sem `fps:`, jogos antigos mantêm o ritmo padrão do host. A solicitação não muda
+  a semântica de `delta_time`; um host pode ignorá-la se não puder honrá-la.
 
 ### Jogo compilado (`jogo.doobc`)
 
@@ -408,8 +412,8 @@ declarar seu próprio `var x`, ele vence — é o caso dos prefabs de UI, onde `
 
 ### 6.4 Alarmes
 
-Todo objeto tem `alarm[0]` até `alarm[7]`, contados em **quadros** (o console roda a 60 por segundo).
-Ao chegar ao fim, o console chama a função `alarm0()` … `alarm7()` correspondente:
+Todo objeto tem `alarm[0]` até `alarm[7]`, contados em **quadros**. A duração em segundos depende do
+ritmo escolhido pelo jogo. Ao chegar ao fim, o console chama a função `alarm0()` … `alarm7()` correspondente:
 
 ```doo
 function create() {
@@ -560,6 +564,8 @@ arquivo são relativos à pasta do jogo.
 
 Botões: `btn_up`, `btn_down`, `btn_left`, `btn_right`, `btn_a`, `btn_b`, `btn_x`, `btn_y`, `btn_l`, `btn_r`,
 `btn_start`, `btn_select`, `btn_home`.
+Para jogos que querem nomes lógicos independentes do rótulo do botão, `btn_action_1` a `btn_action_4`
+apontam aos mesmos índices de `btn_a`, `btn_b`, `btn_x` e `btn_y`.
 
 **Dois jogadores**: o controle 1 é o jogador 1 e o controle 2 é o jogador 2. O teclado vale sempre como
 jogador 1, junto com o controle 1 — quem não passa o número de jogador está lendo o jogador 1.
@@ -595,6 +601,10 @@ quando o objeto é destruído.
 | `delta_time_real` | Segundos reais do último quadro (para UI em pausa) |
 | `time_scale` / `time_set_scale(s)` | Escala do tempo: 0 = pausado, 1 = normal, 0.5 = câmera lenta. A física segue a escala |
 | `clock_time()` / `clock_date()` | Hora `"14:05"` e data `"11/09"` do sistema |
+
+O modo padrão usa a hora e o fuso regional do Windows. Configurações > Relógio pode selecionar um offset
+UTC fixo e hora manual; esta opção não usa regras DST regionais. Ajustar o relógio civil não altera o
+relógio monotônico usado por `delta_time`.
 
 ### 9.6 Saves e jogos instalados
 
@@ -866,6 +876,8 @@ a loja (`Loja.doo`), as configurações (`Config.doo`), a ficha do jogo (`Jogo.d
 | `system_volume(v)` | Volume geral do console, 0..1 |
 | `system_delete_save(id)` | Apaga o save de um jogo |
 | `system_fullscreen(liga)` | Liga/desliga a tela cheia; sem argumento, responde se está em tela cheia |
+| `system_clock_offset()` | Offset local atual em minutos, positivo a leste de UTC |
+| `system_clock_config(offset, manual, "AAAA-MM-DD HH:MM")` | Configura offset fixo e hora manual, ou volta à hora do Windows; retorna `false` se a entrada for inválida |
 | `store_set_url(endereço)` | Endereço da loja |
 | `store_refresh()` | Busca o catálogo (em segundo plano) |
 | `store_install(id)` | Baixa e instala um jogo do catálogo (em segundo plano) |
@@ -948,15 +960,15 @@ tem essa marca pode ser desinstalado — um jogo escrito à mão nunca é apagad
 
 ### 15.1 De propósito
 
-O Doodle é um console pequeno por decisão de projeto: a graça é fazer jogo com a régua da época. Estes
-números são fixos, e o simulador mede o que o jogo gasta para você saber onde está antes de rodar no
-hardware da Fase 3 (aperte **F3** para ver, ou rode com `--fps`).
+O Doodle é um console pequeno por decisão de projeto: a graça é fazer jogo com a régua da época. Os
+limites de desenho e mídia abaixo são os orçamentos atuais do simulador; aperte **F3** ou rode com `--fps`.
+A cadência é escolhida por jogo via `fps:` em `info.txt`, sem teto global (seção 3).
 
 | Limite | Valor | O que acontece ao passar |
 |---|---|---|
 | Tela | 320 × 180, 16:9 | Fixo: não há como pedir outra resolução |
 | Texto | Tamanho mínimo 9 | Menor que isso vira mancha, então o console desenha em 9 |
-| Quadros | 60 por segundo | O console espera o vsync |
+| Quadros | Por jogo: `0` livre ou qualquer inteiro positivo | Sem teto global; jogos sem `fps:` conservam o vsync padrão do host |
 | Triângulos | 30 000 por quadro | Aviso no terminal e o contador fica vermelho |
 | Desenhos | 600 por quadro | Idem |
 | Mídia | 8 MB de textura e som carregados | Idem |

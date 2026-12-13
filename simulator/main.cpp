@@ -27,6 +27,7 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <thread>
 #include <tuple>
@@ -34,9 +35,16 @@
 #include "assinatura.h"
 #include "bytecode.h"
 #include "compiler.h"
+#include "program_session.h"
+#include "save_store.h"
 #include "net.h"
 #include "obj.h"
 #include "physics.h"
+#include "frame_clock.h"
+#include "frame_pacing.h"
+#include "input.h"
+#include "wall_clock.h"
+#include "memory_ledger.h"
 #include "save.h"
 #include "texto.h"
 #include "wav.h"
@@ -48,8 +56,6 @@ using Args = std::vector<Value>;
 // suavizar, então o pixel do console é um pixel quadrado na tela do PC.
 static const int W = 320, H = 180;
 
-enum Button { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L, BTN_R, BTN_START, BTN_SELECT, BTN_HOME, NBUTTONS };
-static const char* buttonNames[NBUTTONS] = {"Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Start", "Select", "Home"};
 static const int keyMap[NBUTTONS] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, 'Z', 'X', 'A', 'S', 'Q', 'W', VK_RETURN, VK_BACK, VK_ESCAPE};
 static const WORD padMap[NBUTTONS] = {
     XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
@@ -62,17 +68,24 @@ struct Program {
     std::unordered_map<std::string, std::shared_ptr<ObjectDef>> objects;
     std::vector<std::shared_ptr<Instance>> scene;  // scene[0] = the object from main.doo (the program's root)
     fs::path base;                                 // render.image paths are relative to this
+    std::optional<FramePacing> pacing;              // absent = retain the legacy host policy
 };
 
 static fs::path root;
 static VM vm;
 static Program firmware, game;
 static Program* active = &firmware;
+static doodle::ProgramSession programSession;
+static std::optional<FramePacer> activeFramePacer;
+static BOOL(WINAPI* swapIntervalFn)(int) = nullptr;
+static WallClock wallClock;
+static bool wallClockConfigured = false;
 static std::string crash, pendingLaunch;
 static bool fullscreen = false;    // janela em tela cheia agora
 static int pedidoTelaCheia = -1;   // o firmware pediu (0/1); aplicado no quadro, onde a janela existe
 static const int JOGADORES = 2;
-static bool keyDown[256], held[JOGADORES][NBUTTONS], was[JOGADORES][NBUTTONS];
+static bool keyDown[256];
+static DigitalInputState inputs[JOGADORES];
 static double stickX[JOGADORES], stickY[JOGADORES], lookX[JOGADORES], lookY[JOGADORES];  // -1..1 (y+ = cima/frente)
 static double gatilhoL[JOGADORES], gatilhoR[JOGADORES];  // gatilhos analógicos, 0..1
 static double vibraAte[JOGADORES];                       // quando a vibração de cada controle desliga (0 = parado)
@@ -86,6 +99,11 @@ struct Orcamento {
 static Orcamento quadro, pico;
 static double avisou = -9;  // último aviso de estouro, para não repetir todo quadro
 static long long texBytes = 0, audioBytes = 0;  // memória de mídia carregada: textura e som
+static doodle::memory::MemoryLedger memoryLedger;
+static auto processMediaLease = memoryLedger.track(doodle::memory::Owner::system(), doodle::memory::Category::Media, 0);
+static void updateMediaLedger() {
+    processMediaLease.resize(static_cast<std::size_t>(std::max(0LL, texBytes + audioBytes)));
+}
 static const long long MAX_TRIS = 30000;       // por quadro (1,8 M/s a 60 fps)
 static const long long MAX_CHAMADAS = 600;     // desenhos por quadro
 static const long long MAX_MIDIA = 8 << 20;    // 8 MB de textura + som juntos
@@ -94,7 +112,9 @@ static double fpsValue = 0, fpsWorst = 0;
 static double dt = 0;         // real seconds since the last frame
 static double timeScale = 1;  // games pause with time.set_scale(0); UI keeps going on time.unscaled_delta
 
-static bool justPressed(int p, int b) { return held[p][b] && !was[p][b]; }
+static std::string infoField(const std::string& id, const std::string& campo);
+
+static bool justPressed(int p, int b) { return inputs[p].justPressed(static_cast<Button>(b)); }
 
 // ---------- render: 2D screen / 3D camera ----------
 
@@ -609,6 +629,7 @@ static const Image& image(const fs::path& p) {
     const GLenum GL_GENERATE_MIPMAP = 0x8191;  // GL 1.4: the driver builds the mip levels (no shimmer far away)
     glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
     texBytes += (long long)img.w * img.h * 4;
+    updateMediaLedger();
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, img.w, img.h, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, px.data());
     return img;
 }
@@ -747,6 +768,7 @@ static void pollInput() {
     static bool padConnected[JOGADORES] = {true, true};
     static int padRetry[JOGADORES] = {};
     for (int p = 0; p < JOGADORES; p++) {
+        inputs[p].beginFrame();
         XINPUT_STATE xs = {};
         bool pad = false;
         if (padConnected[p] || --padRetry[p] <= 0) {
@@ -755,15 +777,14 @@ static void pollInput() {
         }
         const XINPUT_GAMEPAD& g = xs.Gamepad;
         for (int i = 0; i < NBUTTONS; i++) {
-            was[p][i] = held[p][i];
-            held[p][i] = (p == 0 && keyDown[keyMap[i]]) || (pad && (g.wButtons & padMap[i]));  // teclado = jogador 1
+            inputs[p].set(static_cast<Button>(i), (p == 0 && keyDown[keyMap[i]]) || (pad && (g.wButtons & padMap[i])));  // teclado = jogador 1
         }
         if (pad) {  // left stick doubles as the d-pad
             const int dz = 16000;
-            held[p][BTN_UP] |= g.sThumbLY > dz;
-            held[p][BTN_DOWN] |= g.sThumbLY < -dz;
-            held[p][BTN_LEFT] |= g.sThumbLX < -dz;
-            held[p][BTN_RIGHT] |= g.sThumbLX > dz;
+            inputs[p].set(BTN_UP, inputs[p].held(BTN_UP) || g.sThumbLY > dz);
+            inputs[p].set(BTN_DOWN, inputs[p].held(BTN_DOWN) || g.sThumbLY < -dz);
+            inputs[p].set(BTN_LEFT, inputs[p].held(BTN_LEFT) || g.sThumbLX < -dz);
+            inputs[p].set(BTN_RIGHT, inputs[p].held(BTN_RIGHT) || g.sThumbLX > dz);
         }
         auto gatilho = [](BYTE v) {  // abaixo do limiar do XInput vale 0, e depois recomeça do 0
             const double t = XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
@@ -856,6 +877,7 @@ static void load(Program& prog, const std::string& id, const std::string& dir, c
     prog = Program{};
     prog.id = id;
     prog.base = base;
+    if (id != "sistema") prog.pacing = FramePacing::fromMetadata(infoField(id, "fps"));
     active = &prog;
     vm.scene = &prog.scene;  // with e instance_* olham a cena de quem está rodando
     cam = {};  // each program starts with the default camera, and unpaused
@@ -864,6 +886,10 @@ static void load(Program& prog, const std::string& id, const std::string& dir, c
     auto defs = program(dir, privileged);
     for (auto& d : defs) prog.objects[d->name] = d;
     spawnIn(prog, defs[0], nullptr);
+    if (prog.pacing) activeFramePacer.emplace(*prog.pacing);
+    else activeFramePacer.reset();
+    if (id == "sistema") programSession.bootFirmware();
+    else programSession.launchGame(id);
 }
 
 static void unload(Program& prog) {  // destroy() on everything still alive, then drop the program
@@ -879,6 +905,7 @@ static void stopAllSounds() {
 static void bootFirmware() {
     stopAllSounds();
     game = Program{};
+    programSession.bootFirmware();
     load(firmware, "sistema", "firmware", root, true);
 }
 
@@ -895,8 +922,10 @@ static void backToFirmware() {  // a game's sounds (music loops included), vibra
     stopAllSounds();
     timeScale = 1;
     game = Program{};
+    activeFramePacer.reset();
     active = &firmware;
     vm.scene = &firmware.scene;
+    if (!programSession.current().isFirmware()) programSession.returnHome();
 }
 
 static void guarded(void (*fn)()) {
@@ -1098,6 +1127,74 @@ static std::string infoField(const std::string& id, const std::string& campo) { 
 
 static fs::path savePath(const std::string& id) { return root / "saves" / fs::u8path(id + ".sav"); }
 
+static int systemUtcOffsetMinutes() {
+    TIME_ZONE_INFORMATION zone = {};
+    const DWORD state = GetTimeZoneInformation(&zone);
+    LONG bias = zone.Bias;
+    if (state == TIME_ZONE_ID_STANDARD) bias += zone.StandardBias;
+    else if (state == TIME_ZONE_ID_DAYLIGHT) bias += zone.DaylightBias;
+    return -static_cast<int>(bias);  // Windows stores minutes west of UTC; Doodle stores east.
+}
+
+static WallClock::UtcTime parseManualLocalTime(const std::string& value) {
+    return WallClock::parseLocalCivil(value);
+}
+
+static Value formatClock(const char* format) {
+    std::time_t seconds;
+    std::tm fields = {};
+    if (!wallClockConfigured) {
+        seconds = std::time(nullptr);
+        localtime_s(&fields, &seconds);  // legacy local timezone with regional/DST rules from Windows
+    } else {
+        const auto civil = wallClock.nowLocal(std::chrono::system_clock::now(), std::chrono::steady_clock::now());
+        seconds = std::chrono::system_clock::to_time_t(civil);
+        gmtime_s(&fields, &seconds);  // the offset has already been applied by WallClock
+    }
+    char buf[32] = {};
+    strftime(buf, sizeof buf, format, &fields);
+    return Value(std::string(buf));
+}
+
+static doodle::ProgramContext activeProgramContext() {
+    return active == &firmware ? doodle::ProgramContext::firmware() : doodle::ProgramContext::game(active->id);
+}
+
+class SimulatorSaveRepository final : public doodle::SaveRepository {
+public:
+    bool read(const std::string& nameSpace, std::string& serializedData) override {
+        const std::string id = saveId(nameSpace);
+        std::error_code ec;
+        const auto path = savePath(id);
+        if (!fs::exists(path, ec)) return false;
+        serializedData = readFile(path);
+        return true;
+    }
+
+    bool write(const std::string& nameSpace, const std::string& serializedData) override {
+        fs::create_directories(root / "saves");
+        std::ofstream out(savePath(saveId(nameSpace)), std::ios::binary);
+        out << serializedData;
+        return bool(out);
+    }
+
+    bool erase(const std::string& nameSpace) override {
+        std::error_code ec;
+        return fs::remove(savePath(saveId(nameSpace)), ec) && !ec;
+    }
+
+private:
+    static std::string saveId(const std::string& nameSpace) {
+        const std::string gamePrefix = "game:";
+        const std::string firmwarePrefix = "firmware:";
+        if (nameSpace.rfind(gamePrefix, 0) == 0) return nameSpace.substr(gamePrefix.size());
+        if (nameSpace == firmwarePrefix + "sistema") return "sistema";
+        throw std::runtime_error("namespace de save inválido");
+    }
+};
+
+static SimulatorSaveRepository saveRepository;
+
 static std::map<std::string, Value> readSave(const std::string& id) {
     std::error_code ec;
     return fs::exists(savePath(id), ec) ? decodeSave(readFile(savePath(id))) : std::map<std::string, Value>{};
@@ -1167,6 +1264,7 @@ static const Wav& sound(const std::string& file) {
         for (char& c : ext) c = (char)tolower((unsigned char)c);
         const Wav& w = sounds[p] = ext == ".wav" ? parseWav(readFile(p)) : decodeMedia(p);
         audioBytes += (long long)w.data.size();
+        updateMediaLedger();
         return w;
     } catch (const std::exception& e) {
         throw std::runtime_error(file + ": " + e.what());
@@ -1334,6 +1432,10 @@ static void registerSdk() {
         return s;
     };
     for (int i = 0; i < NBUTTONS; i++) vm.constants["btn_" + lower(buttonNames[i])] = Value(double(i));
+    vm.constants["btn_action_1"] = Value(double(BTN_ACTION_1));
+    vm.constants["btn_action_2"] = Value(double(BTN_ACTION_2));
+    vm.constants["btn_action_3"] = Value(double(BTN_ACTION_3));
+    vm.constants["btn_action_4"] = Value(double(BTN_ACTION_4));
     for (int i = 0; i < NMESHES; i++) vm.constants["mesh_" + lower(meshNames[i])] = Value(double(i));
     vm.constants["lt_directional"] = Value(double(LIGHT_DIRECTIONAL));
     vm.constants["lt_point"] = Value(double(LIGHT_POINT));
@@ -1572,7 +1674,7 @@ static void registerSdk() {
     });
 
     // O jogador é sempre o último argumento e vale 1 por padrão; o teclado é sempre o jogador 1.
-    vm.addNative("button_check", [](Instance&, Args& a) { return Value(held[player(a, 1)][button(a)]); });
+    vm.addNative("button_check", [](Instance&, Args& a) { return Value(inputs[player(a, 1)].held(static_cast<Button>(button(a)))); });
     vm.addNative("button_check_pressed", [](Instance&, Args& a) { return Value(justPressed(player(a, 1), button(a))); });
     vm.addNative("stick_x", [](Instance&, Args& a) { return Value(stickX[player(a, 0)]); });  // analógico esquerdo, -1..1
     vm.addNative("stick_y", [](Instance&, Args& a) { return Value(stickY[player(a, 0)]); });  // 1 = para cima/para frente
@@ -1660,16 +1762,28 @@ static void registerSdk() {
         timeScale = std::max(0.0, argNum(a, 0));
         return Value();
     });
-    auto now = [](const char* format) {  // local wall clock through strftime
-        time_t t = time(nullptr);
-        tm local;
-        localtime_s(&local, &t);
-        char buf[32];
-        strftime(buf, sizeof buf, format, &local);
-        return Value(std::string(buf));
-    };
-    vm.addNative("clock_time", [now](Instance&, Args&) { return now("%H:%M"); });
-    vm.addNative("clock_date", [now](Instance&, Args&) { return now("%d/%m"); });
+    vm.addNative("clock_time", [](Instance&, Args&) { return formatClock("%H:%M"); });
+    vm.addNative("clock_date", [](Instance&, Args&) { return formatClock("%d/%m"); });
+    vm.addNative("system_clock_offset", [](Instance&, Args&) {
+        return Value(double(wallClockConfigured ? wallClock.utcOffsetMinutes() : systemUtcOffsetMinutes()));
+    });
+    vm.addNative("system_clock_config", [](Instance&, Args& a) {
+        try {
+            if (a.size() < 2) return Value(false);
+            const double offset = argNum(a, 0);
+            if (std::floor(offset) != offset || offset < -14 * 60 || offset > 14 * 60) return Value(false);
+            WallClock next(static_cast<int>(offset));
+            if (truthy(a[1])) {
+                if (a.size() < 3) return Value(false);
+                next.setManualLocal(parseManualLocalTime(str(a, 2)), std::chrono::steady_clock::now());
+            }
+            wallClock = next;  // commit only after the complete setting was validated
+            wallClockConfigured = true;
+            return Value(true);
+        } catch (...) {
+            return Value(false);
+        }
+    });
 
     // store: installed games come from games/; saves live in saves/<id>.sav (the online store doesn't exist yet)
     vm.addNative("game_list", [](Instance&, Args&) {
@@ -1739,15 +1853,18 @@ static void registerSdk() {
     });
     vm.addNative("save_set", [](Instance&, Args& a) {  // (key, value): the running program's own save data
         if (a.size() < 2) throw std::runtime_error("store.save espera (chave, valor)");
-        auto kv = readSave(active->id);
+        doodle::ScopedSaveStore store(activeProgramContext(), saveRepository);
+        std::string serialized;
+        auto kv = store.read(serialized) ? decodeSave(serialized) : std::map<std::string, Value>{};
         kv[str(a, 0)] = a[1];
         std::string text = encodeSave(kv);  // validates before touching the file
-        fs::create_directories(root / "saves");
-        std::ofstream(savePath(active->id), std::ios::binary) << text;
+        if (!store.write(text)) throw std::runtime_error("não foi possível gravar o save");
         return Value();
     });
     vm.addNative("save_get", [](Instance&, Args& a) {  // (key, default)
-        auto kv = readSave(active->id);
+        doodle::ScopedSaveStore store(activeProgramContext(), saveRepository);
+        std::string serialized;
+        auto kv = store.read(serialized) ? decodeSave(serialized) : std::map<std::string, Value>{};
         auto it = kv.find(str(a, 0));
         return it != kv.end() ? it->second : a.size() > 1 ? a[1] : Value();
     });
@@ -1882,6 +1999,8 @@ static void frame() {
 static int checkAll() {
     auto check = [](const std::string& dir, bool privileged) {
         try {
+            if (dir.rfind("games/", 0) == 0)
+                (void)FramePacing::fromMetadata(infoField(dir.substr(6), "fps"));
             program(dir, privileged);
             printf("ok    %s\n", dir.c_str());
             return true;
@@ -2043,7 +2162,8 @@ int main(int argc, char** argv) {
     SetPixelFormat(dc, ChoosePixelFormat(dc, &pfd), &pfd);
     wglMakeCurrent(dc, wglCreateContext(dc));
     // ponytail: frame pacing relies on vsync; add a sleep-based limiter if some driver ignores it
-    if (auto swapInterval = (BOOL(WINAPI*)(int))wglGetProcAddress("wglSwapIntervalEXT")) swapInterval(1);
+    swapIntervalFn = (BOOL(WINAPI*)(int))wglGetProcAddress("wglSwapIntervalEXT");
+    if (swapIntervalFn) swapIntervalFn(1);
 
     glEnable(GL_COLOR_MATERIAL);  // render.mesh color drives the lit material
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
@@ -2065,7 +2185,7 @@ int main(int argc, char** argv) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // WIC (images) is COM
     initAudio();
     guarded(bootFirmware);
-    auto last = std::chrono::steady_clock::now();
+    FrameClock frameClock(std::chrono::steady_clock::now());
     for (;;) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -2079,8 +2199,8 @@ int main(int argc, char** argv) {
         }
         if (IsIconic(hwnd)) { Sleep(50); continue; }
         auto now = std::chrono::steady_clock::now();
-        dt = std::min(std::chrono::duration<double>(now - last).count(), 0.1);
-        last = now;
+        const bool gameSelectedPacing = active == &game && game.pacing.has_value();
+        dt = frameClock.advance(now, gameSelectedPacing ? std::nullopt : std::optional<double>(0.1));
 
         static double fpsAcc = 0, fpsPeak = 0;   // media de 1 s e o pior quadro do intervalo
         static int fpsFrames = 0;
@@ -2114,7 +2234,8 @@ int main(int argc, char** argv) {
         quadro = {};  // o orçamento conta um quadro por vez
         beginFrameLighting();
         frame();
-        long long midia = texBytes + audioBytes;
+        long long midia = static_cast<long long>(memoryLedger.usage(
+            doodle::memory::Owner::system(), doodle::memory::Category::Media).currentBytes);
         bool estourou = quadro.tris > MAX_TRIS || quadro.chamadas > MAX_CHAMADAS || midia > MAX_MIDIA;
         pico.tris = std::max(pico.tris, quadro.tris);
         pico.chamadas = std::max(pico.chamadas, quadro.chamadas);
@@ -2134,6 +2255,11 @@ int main(int argc, char** argv) {
         }
         present(rc);
         updateAudio();
+        if (swapIntervalFn) swapIntervalFn(gameSelectedPacing ? 0 : 1);
         SwapBuffers(dc);
+        if (gameSelectedPacing && activeFramePacer) {
+            if (auto deadline = activeFramePacer->nextDeadline(std::chrono::steady_clock::now()))
+                std::this_thread::sleep_until(*deadline);
+        }
     }
 }

@@ -1,0 +1,91 @@
+object Relogio
+
+// Configuração civil independente do tempo monotônico dos jogos.
+var config
+var xmb
+var aberta = false
+var manual = false
+var canvas
+var cFuso
+var cHora
+var bModo
+var bSalvar
+var aviso = ""
+
+function create() {
+    canvas = instance_create(Canvas)
+    canvas.visible = false
+    canvas.active = false
+    cFuso = canvas.field("Offset UTC em minutos", 20, 28, 280, "0")
+    cFuso.max = 5
+    cHora = canvas.field("Hora manual: AAAAMMDDHHMM", 20, 52, 280, "")
+    cHora.max = 12
+    bModo = canvas.button("Modo", 20, 78, 280, 18)
+    bSalvar = canvas.button("Aplicar e voltar", 20, 102, 280, 18)
+}
+
+function abrir() {
+    aberta = true
+    aviso = ""
+    manual = save_get("clockManual", false)
+    cFuso.value = string(save_get("clockOffset", system_clock_offset()))
+    cHora.value = save_get("clockManualValue", "")
+    canvas.visible = true
+    canvas.active = false
+    canvas.tint(xmb.corTema())
+    canvas.focus_on(cFuso)
+}
+
+function fechar() {
+    aberta = false
+    canvas.visible = false
+    canvas.active = false
+    if (config) { config.relogioVoltou() }
+}
+
+function step() {
+    if (!aberta) { return }
+    if (!canvas.active && !button_check(btn_a) && !button_check(btn_b)) { canvas.active = true }
+    bModo.text = "Hora manual: não"
+    if (manual) { bModo.text = "Hora manual: sim" }
+    if (bModo.clicked) { manual = !manual; aviso = "" }
+    if (bSalvar.clicked) { aplicar() }
+    if (button_check_pressed(btn_b) && !cFuso.holding() && !cHora.holding()) { fechar() }
+}
+
+function aplicar() {
+    var offset = floor(real(cFuso.value))
+    if (offset < -840 || offset > 840) {
+        aviso = "Offset permitido: -840 a 840 minutos"
+        return
+    }
+    var hora = formatarHora(cHora.value)
+    if (manual && hora == "") {
+        aviso = "Digite 12 números: AAAAMMDDHHMM"
+        return
+    }
+    if (!system_clock_config(offset, manual, hora)) {
+        aviso = "Data ou fuso inválido; nada foi alterado."
+        return
+    }
+    save_set("clockConfigured", true)
+    save_set("clockOffset", offset)
+    save_set("clockManual", manual)
+    save_set("clockManualValue", hora)
+    audio_play_tone(660, 60)
+    fechar()
+}
+
+function formatarHora(digitos) {
+    if (string_length(digitos) != 12) { return "" }
+    return string_copy(digitos, 1, 4) + "-" + string_copy(digitos, 5, 2) + "-" + string_copy(digitos, 7, 2) + " " + string_copy(digitos, 9, 2) + ":" + string_copy(digitos, 11, 2)
+}
+
+function draw() {
+    if (!aberta) { return }
+    xmb.fundoApp("RELÓGIO", "CONFIGURAÇÕES")
+    draw_text(20, 128, "Fuso fixo; regras regionais/DST não se aplicam.", 9, 0xD8DCE4, 0.9)
+    draw_text(20, 140, "Manual avança com o relógio monotônico.", 9, 0xD8DCE4, 0.9)
+    if (aviso != "") { draw_text(20, 153, aviso, 9, 0xFFE070, 0.95) }
+    draw_text(6, 167, "A altera   Start confirma campo   B volta", 9, 0xFFFFFF, 0.75)
+}
