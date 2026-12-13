@@ -24,7 +24,9 @@ cmake --build build --config Release
 A tela do console tem **320 × 180** pixels (16:9) e é ampliada por um número
 inteiro de vezes, sem suavizar. Use `--console` para abrir direto em tela cheia
 (F11 ou Alt+Enter alterna a qualquer momento) e `--fps` para ligar os
-contadores de quadro e de orçamento, que F3 também mostra e esconde.
+contadores de quadro e de orçamento, que F3 também mostra e esconde. Use
+`--debug` para iniciar a VM com depuração interativa no console (`continue`,
+`step`, `inspect` e breakpoints por arquivo/linha).
 
 O simulador abre o firmware: um menu no estilo XMB com três colunas — Configurações,
 Jogos e Loja — e quatro telas de aplicativo em tela cheia: a loja, as configurações

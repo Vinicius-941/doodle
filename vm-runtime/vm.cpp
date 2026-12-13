@@ -72,6 +72,21 @@ double argNum(const std::vector<Value>& a, size_t i) {
     throw std::runtime_error("argumento " + std::to_string(i + 1) + " deve ser um número");
 }
 
+bool Debugger::beforeInstruction(const DebugSnapshot& snapshot) {
+    if (!enabled || !prompt) return false;
+    const bool initial = pauseOnStart && initialPausePending;
+    const bool breakpoint = snapshot.lineEntry && breakpoints.count({snapshot.file, snapshot.line}) != 0;
+    if (!initial && !breakpoint && !stepPending) return false;
+    initialPausePending = false;
+    stepPending = false;
+    switch (prompt(snapshot, *this)) {
+    case DebugCommand::Continue: return false;
+    case DebugCommand::Step: stepPending = true; return false;
+    case DebugCommand::Abort: return true;
+    }
+    return false;
+}
+
 Vec3 argVec(const std::vector<Value>& a, size_t i) {
     if (i < a.size() && std::holds_alternative<Vec3>(a[i])) return std::get<Vec3>(a[i]);
     throw std::runtime_error("argumento " + std::to_string(i + 1) + " deve ser um vec3");
@@ -309,8 +324,28 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
         else st.push_back(Value(fn(num(a, "comparação"), num(b, "comparação"))));
     };
     auto name = [&] { return std::get<std::string>(f.consts[f.code[pc++]]); };
+    size_t previousInstructionPc = f.code.size();
     try {
         for (;;) {
+            if (debugger.enabled && debugger.prompt) {
+                const size_t instructionPc = pc;
+                DebugSnapshot snapshot;
+                snapshot.file = f.file;
+                snapshot.function = f.name;
+                snapshot.line = instructionPc < f.lines.size() ? f.lines[instructionPc] : 0;
+                snapshot.pc = instructionPc;
+                snapshot.callDepth = depth;
+                snapshot.lineEntry = instructionPc == 0 || instructionPc < previousInstructionPc ||
+                    instructionPc >= f.lines.size() || previousInstructionPc >= f.lines.size() ||
+                    f.lines[instructionPc] != f.lines[previousInstructionPc];
+                snapshot.locals = locals;
+                snapshot.stack = st;
+                for (size_t i = 0; i < self.def->fields.size() && i < self.fields.size(); ++i)
+                    snapshot.fields.emplace_back(self.def->fields[i], self.fields[i]);
+                if (debugger.beforeInstruction(snapshot))
+                    throw DooError(f.file + ":" + std::to_string(snapshot.line) + ": execução interrompida pelo depurador");
+            }
+            previousInstructionPc = pc;
             int op = f.code[pc++];
             switch (op) {
             case OP_CONST: st.push_back(f.consts[f.code[pc++]]); break;

@@ -16,10 +16,10 @@ O Doodle é um console de jogos pequenos, com identidade visual própria, um sis
 | Saves | `save_set` e `save_get` usam os dados do programa em execução; cada jogo tem seu arquivo `saves/<id>.sav`. Um jogo só lê o próprio save pela API de jogo. | Formato e diretório são do host Windows; não há sincronização de saves. |
 | Vídeo | A tela lógica tem 320 × 180. Há renderização 2D, malhas e shaders de baixo custo. `info.txt` agora pode pedir ritmo por jogo; sem metadado, o host mantém o vsync antigo. | O simulador usa OpenGL e APIs do Windows. O host faz pacing de melhor esforço; renderer e apresentação continuam Windows. |
 | Controles | D-pad, quatro botões de ação, L/R, Start, Select, Home, analógicos e gatilhos são mapeados no simulador. O teclado e controles XInput são aceitos. | A proposta portátil usa D-pad, Start, Select e quatro ações com nomes provisórios, sem depender de analógicos. O mapeamento atual do PC não define o formato final do portátil. |
-| Áudio | Leitura de WAV e reprodução pelo XAudio2 no simulador. Existem sons posicionais e saída estéreo. | Ainda não há áudio espacial 3D completo; o manual limita a espacialização atual à saída estéreo. |
+| Áudio | Leitura de WAV e reprodução pelo XAudio2 no simulador. `AudioSource` acompanha posição, atenua com distância e faz pan horizontal entre os canais estéreo. | Não há HRTF, pistas de elevação nem integração específica com fones Bluetooth. |
 | Sistema | O firmware Doo mostra um menu inspirado no XMB, com Configurações, Jogos e Loja; há telas de configurações, detalhes e controles. O tema é compartilhado entre as telas. | O firmware depende das funções e caminhos fornecidos pelo host Windows. |
 | Loja | Backend de arquivos estáticos, catálogo de texto, download em segundo plano, assinatura opcional/validada quando configurada e instalação em `games/`. Não há conta nem pagamento. `scripts/catalogo-local.ps1` lista/instala da pasta sem rede; nesta branch, a tela visual também pode ler uma pasta local por URI `file:///...`. | Não há sincronização nem interface para procurar pastas; o caminho local precisa ser informado nas Configurações. |
-| Entrega e ferramentas | Existem compilação, `--check`, sete testes CTest, `scripts/empacotar.ps1` e instalador local de catálogo. O empacotador prepara uma pasta portátil para Windows. | O empacotador é PowerShell/Windows; há erros, mensagens e contadores, mas não há IDE gráfica nem depurador interativo. O SDK não inclui publicação online. |
+| Entrega e ferramentas | Existem compilação, `--check`, `--debug`, 11 testes CTest, `scripts/empacotar.ps1` e instalador local de catálogo. O empacotador prepara uma pasta portátil para Windows. | O empacotador é PowerShell/Windows; o depurador atual é um prompt de console, sem IDE gráfica. O SDK não inclui publicação online. |
 | Tempo | `delta_time` e `delta_time_real` usam relógio monotônico. A hora do sistema usa fuso local do Windows por padrão; Configurações > Relógio permite hora manual e offset UTC fixo. | Offsets fixos não aplicam DST/regras de regiões. O modo manual reinicia do valor salvo quando o console é reiniciado. |
 
 ## Arquitetura proposta
@@ -58,7 +58,7 @@ As ferramentas formam uma cadeia só: **compilador Doo** transforma código em j
 | Tema | Direção proposta |
 |---|---|
 | Imagem | Resolução lógica fixa de **320 × 180**, ampliada pelo host. Jogos 2D de pixel art e 3D low-poly com aparência da era PS1/N64 são estilos de referência, não obrigação de gênero. |
-| Memória | Planejar cerca de **16 MiB de RAM por jogo**, isolada da memória do sistema e da mídia carregada. São três orçamentos que precisam ser medidos e exibidos separadamente. Ainda não se fixa o teto da mídia nem se afirma que 16 MiB já foi alcançado; protótipos representativos devem informar o valor final. |
+| Memória | O host já estima o estado vivo da VM de cada jogo e congela a execução quando passa de **16 MiB**, sem somar cache compartilhado de mídia ou sistema. Essa conta é aproximada e pós-callback; heap do processo, bytecode, temporários e GPU ficam fora. O teto final deve ser confirmado com jogos representativos. |
 | Quadros | Sem teto global de FPS: cada desenvolvedor pode escolher um ritmo, por exemplo 30 ou 60 FPS, ou deixar a execução livre. O host pode reportar a cadência e o tempo de quadro, mas não impõe um máximo geral. A API por jogo já está integrada ao adaptador Windows, sem alterar a semântica de `delta_time` para jogos antigos sem metadado. |
 | Controles | D-pad digital, Start, Select e quatro botões de ação. Os nomes A/B/X/Y são provisórios até definir o portátil. Jogos não podem exigir analógicos. HOME continua reservado ao sistema para sair do jogo e voltar à Biblioteca. |
 | Áudio | Saída estéreo com posicionamento espacial 3D percebido em fones Bluetooth compatíveis. O contrato deve degradar de modo claro para alto-falantes estéreo ou fones sem recursos espaciais. |
@@ -87,19 +87,22 @@ Os marcos são observáveis no repositório, no emulador ou em pacotes de demons
 - `sdk/frame_clock.h` calcula o delta com `std::chrono::steady_clock`, fora do loop Win32. Jogos sem metadado conservam o cap legado de 0,1 s; jogos que escolhem ritmo recebem o intervalo medido completo. `delta_time` continua ligado ao relógio monotônico.
 - `sdk/input.h` guarda estado de botão pressionado e recém-pressionado em código portátil. O simulador continua mapeando teclado/XInput e preserva os índices e nomes A/B/X/Y; aliases `btn_action_1` a `btn_action_4` dão nomes lógicos novos. Analógicos permanecem opcionais do host legado.
 - `engine/` define contexto firmware/jogo, transições e uma porta de saves com namespace por programa. O simulador atual usa a sessão durante carga/retorno e grava saves pela porta, que ainda mapeia ao formato conhecido `saves/<id>.sav`. Testes offline verificam privilégio, retorno e isolamento de dois jogos.
+- `headless_host_test` executa a VM Doo sem janela nem rede: inicia firmware de teste, abre jogo, grava save por jogo, retorna ao firmware, reinicia e confere persistência e isolamento. É um host de contrato com programas mínimos de teste; ainda não carrega o firmware visual real.
 - `scripts/catalogo-local.ps1` lista e instala pacotes de uma pasta sem rede, usa staging e preserva instalações existentes. Ele integra-se ao formato da publicação atual e acompanha o pacote Windows. O adaptador de loja aceita `file:///...` além de HTTP para ler catálogo, capas e jogos. A leitura está no host Windows; o SDK segue sem rede.
 - `info.txt` aceita `fps:0` para ritmo livre ou qualquer inteiro positivo para o alvo escolhido pelo desenvolvedor. O adaptador Windows desliga o vsync para esse jogo e usa pacing monotônico; a física recebe o intervalo medido completo. Sem metadado, conserva a política antiga. Não existe teto global de FPS.
 - Configurações > Relógio aplica offset UTC fixo e hora do sistema ou manual. Em modo manual, a hora avança pelo relógio monotônico. A configuração é salva no save do sistema; offsets fixos não implementam regras regionais nem horário de verão.
-- `MemoryLedger` registra em `sistema/mídia` os bytes decodificados das caches globais compartilhadas de textura e áudio. O módulo e teste suportam categorias por jogo, mas o host ainda não registra heap da VM por jogo; portanto não afirma conformidade com 16 MiB. O ledger não impõe limite.
+- `MemoryLedger` mantém mídia compartilhada em `sistema/mídia`, separada da estimativa de estado mutável do jogo. `vm-runtime/vm_memory.h` percorre instâncias, arrays, structs e strings alcançáveis na cena ativa, evita contar referências compartilhadas duas vezes e aplica o alvo de 16 MiB após os callbacks de cada quadro; ultrapassar o alvo congela o jogo com diagnóstico e permite retornar ao firmware. É medição aproximada após alocação, pois a VM ainda usa o allocator do host; não inclui bytecode, driver, memória do Windows nem mídia compartilhada.
+- `doodle --debug` pausa antes da primeira instrução da VM e oferece `continue`, `step` por opcode, `inspect`, breakpoint por arquivo/linha e `quit`. A API e o prompt CLI são portáveis e têm teste automatizado; o prompt atual usa o console e snapshots de valores VM.
+- `AudioSource` acompanha posição 3D do objeto, atenua por distância e distribui o som entre os dois canais estéreo conforme o lado da câmera. A matemática de pan está num helper portátil e tem teste; não há pistas de elevação nem HRTF.
 
 Esses recortes estabelecem interfaces e fluxos que podem ser testados, mas ainda não formam um núcleo completo independente. A VM, os serviços nativos e a maior parte da sessão continuam concentrados no adaptador Windows.
 
 ## Pendências de implementação e medição
 
 - O relógio configurável está integrado ao firmware, mas usa offset fixo; falta suporte a zonas regionais com regras de horário de verão e testes de transições DST.
-- A contagem de mídia é global por cache, não separa mídia própria de cada jogo. O runtime do jogo, VM, driver gráfico e alocações do Windows ainda não são contabilizados; o orçamento de 16 MiB não está verificado nem aplicado.
-- O áudio atual atenua por distância e faz pan estéreo. HRTF/áudio 3D de fones Bluetooth e o fallback de saída ainda não existem.
-- A depuração atual oferece tela de erro, mensagens e contadores F3; breakpoints, inspeção interativa da VM e depurador de jogos ainda faltam.
+- A medição do jogo é uma estimativa de estado vivo e roda após callbacks por quadro; sem allocator próprio na VM, não é uma guarda no instante da alocação e pode deixar temporários transitórios fora da amostra. A mídia segue global por cache, separada do jogo. Driver gráfico e alocações do Windows continuam fora da medição.
+- O áudio espacial atual usa pan estéreo horizontal e atenuação por distância. HRTF e integração específica de fones Bluetooth ainda não existem.
+- O depurador mínimo é um prompt de console com comandos por opcode e arquivo/linha; faltam interface gráfica, visualização rica de pilha e integração com um IDE.
 - O núcleo ainda não é uma biblioteca completa independente: serviços nativos e renderização/áudio permanecem no simulador Windows.
 
 ## Fora do escopo deste plano
@@ -110,4 +113,4 @@ Esses recortes estabelecem interfaces e fluxos que podem ser testados, mas ainda
 - Exigir analógicos para navegar ou jogar.
 - Trocar o visual do firmware atual antes de haver protótipo e motivo validado.
 - Afirmar que a Loja procura automaticamente pastas locais: nesta branch o usuário informa uma URI `file:///...` nas Configurações.
-- Afirmar que o áudio espacial para fones ou a medição de RAM por jogo de 16 MiB já estão implementados. Essas frentes ainda precisam de interface e medição real.
+- Afirmar que HRTF, host portátil ou medição exata do processo já estão implementados. A medição por jogo é uma estimativa pós-callback do estado VM e o host headless usa programas mínimos.

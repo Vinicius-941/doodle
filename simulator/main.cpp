@@ -7,6 +7,7 @@
 //
 // Usage: doodle [root]           boot the firmware (root defaults to the source tree)
 //        doodle --check [root]   compile firmware + all games and report errors
+//        doodle --debug [root]   boot with the interactive bytecode debugger
 #include <windows.h>
 #include <Xinput.h>
 #include <xaudio2.h>
@@ -33,6 +34,7 @@
 #include <tuple>
 #include <unordered_map>
 #include "assinatura.h"
+#include "debugger_cli.h"
 #include "bytecode.h"
 #include "compiler.h"
 #include "program_session.h"
@@ -45,6 +47,8 @@
 #include "input.h"
 #include "wall_clock.h"
 #include "memory_ledger.h"
+#include "vm_memory.h"
+#include "spatial_audio.h"
 #include "save.h"
 #include "texto.h"
 #include "wav.h"
@@ -718,8 +722,8 @@ static void pan(Voice& vc, Vec3 d) {
     Vec3 frente = cam.target - cam.pos, direita{-frente.z, 0, frente.x};
     double lado = 0, dl = std::sqrt(d.x * d.x + d.z * d.z), rl = std::sqrt(direita.dot(direita));
     if (dl > 1e-6 && rl > 1e-6) lado = std::clamp((d.x * direita.x + d.z * direita.z) / (dl * rl), -1.0, 1.0);
-    const double quarto = 3.14159265358979323846 / 4;
-    float l = float(std::cos((lado + 1) * quarto) * std::sqrt(2.0)), r = float(std::sin((lado + 1) * quarto) * std::sqrt(2.0));
+    const auto panGains = spatialStereoPan(lado);
+    float l = panGains.left, r = panGains.right;
     float mono[2] = {l, r}, estereo[4] = {l, 0, 0, r};  // linha = caixa de saída, coluna = canal da fonte
     vc.v->SetOutputMatrix(nullptr, fonte.InputChannels, 2, fonte.InputChannels == 1 ? mono : estereo);
 }
@@ -1988,6 +1992,11 @@ static void frame() {
             return;
         }
         scene.erase(std::remove_if(scene.begin(), scene.end(), [](auto& i) { return !i->alive; }), scene.end());
+        if (active == &game) {
+            // A measured checkpoint after the frame callbacks. The VM currently uses the host allocator,
+            // so this is an estimate of reachable game state, not an allocation-time hard guard.
+            doodle::vm_memory::enforceGameBudget(scene);
+        }
         if (!pendingLaunch.empty()) {
             std::string id;
             id.swap(pendingLaunch);
@@ -2076,12 +2085,13 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 }
 
 int main(int argc, char** argv) {
-    bool check = false, console = false;
+    bool check = false, console = false, debug = false;
     std::string buildDir, buildOut, cripto, cripto1, cripto2, cripto3;
     root = raizPadrao();
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if (arg == "--check") check = true;
+        else if (arg == "--debug") debug = true;
         else if (arg == "--build" && i + 2 < argc) { buildDir = argv[++i]; buildOut = argv[++i]; }  // jogo -> .doobc
         else if (arg == "--keygen" && i + 2 < argc) { cripto = "keygen"; cripto1 = argv[++i]; cripto2 = argv[++i]; }
         else if (arg == "--sign" && i + 3 < argc) {  // (arquivo, chave privada, saída .sig)
@@ -2129,6 +2139,7 @@ int main(int argc, char** argv) {
     }
     registerSdk();
     if (check) return checkAll();
+    if (debug) attachInteractiveDebugger(vm);
     if (!buildDir.empty()) {
         try {
             std::string bc = saveBytecode(compileAll(sources(buildDir), vm, false, prefabs()), vm);

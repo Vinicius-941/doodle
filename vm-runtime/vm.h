@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -83,10 +84,47 @@ struct Instance : std::enable_shared_from_this<Instance> {  // always created by
     }
 };
 
+// A value snapshot taken immediately before a bytecode instruction. Values are copied using
+// the same sharing rules as the VM, so inspection cannot mutate a running program.
+struct DebugSnapshot {
+    std::string file, function;
+    int line = 0;
+    size_t pc = 0;
+    int callDepth = 0;
+    bool lineEntry = false;
+    std::vector<Value> locals, stack;
+    std::vector<std::pair<std::string, Value>> fields;
+};
+
+enum class DebugCommand { Continue, Step, Abort };
+
+// Portable debugger contract. A front end supplies prompt(), which is called only at a
+// breakpoint, the initial pause, or a requested step. Step advances one bytecode instruction.
+class Debugger {
+public:
+    using Prompt = std::function<DebugCommand(const DebugSnapshot&, Debugger&)>;
+    bool enabled = false;
+    bool pauseOnStart = false;
+    Prompt prompt;
+
+    void addBreakpoint(const std::string& file, int line) { breakpoints.emplace(file, line); }
+    void removeBreakpoint(const std::string& file, int line) { breakpoints.erase({file, line}); }
+    void clearBreakpoints() { breakpoints.clear(); }
+    const std::set<std::pair<std::string, int>>& getBreakpoints() const { return breakpoints; }
+    void requestStep() { stepPending = true; }
+    void continueRun() { stepPending = false; }
+    bool beforeInstruction(const DebugSnapshot& snapshot);
+
+private:
+    std::set<std::pair<std::string, int>> breakpoints;
+    bool stepPending = false, initialPausePending = true;
+};
+
 using NativeFn = std::function<Value(Instance& self, std::vector<Value>& args)>;
 
 class VM {
 public:
+    Debugger debugger;
     std::unordered_map<std::string, int> nativeIndex;  // "input.pressed" -> slot in natives
     std::vector<NativeFn> natives;
     std::unordered_map<std::string, Value> constants;  // "Button.A" -> 4, inlined at compile time

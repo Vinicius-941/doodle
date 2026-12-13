@@ -52,3 +52,21 @@ add_test(NAME wall_clock_test COMMAND wall_clock_test)
 add_executable(memory_ledger_test tests/memory_ledger_test.cpp)
 target_include_directories(memory_ledger_test PRIVATE sdk)
 add_test(NAME memory_ledger_test COMMAND memory_ledger_test)
+add_executable(debugger_test tests/debugger_test.cpp)
+target_link_libraries(debugger_test PRIVATE doo)
+add_test(NAME debugger_test COMMAND debugger_test)
+
+# End-to-end portable host exercise: real Doo VM, firmware/game policy, and scoped saves.
+add_executable(headless_host_test tests/headless_host_test.cpp)
+target_link_libraries(headless_host_test PRIVATE sdk)
+target_include_directories(headless_host_test PRIVATE engine)
+add_test(NAME headless_host_test COMMAND headless_host_test)
+
+add_executable(vm_memory_test tests/vm_memory_test.cpp)
+target_link_libraries(vm_memory_test PRIVATE doo)
+target_include_directories(vm_memory_test PRIVATE vm-runtime)
+add_test(NAME vm_memory_test COMMAND vm_memory_test)
+
+add_executable(spatial_audio_test tests/spatial_audio_test.cpp)
+target_include_directories(spatial_audio_test PRIVATE sdk)
+add_test(NAME spatial_audio_test COMMAND spatial_audio_test)

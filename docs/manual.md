@@ -945,6 +945,7 @@ tem essa marca pode ser desinstalado — um jogo escrito à mão nunca é apagad
   HOME volta ao menu (se o erro foi no firmware, ele recarrega do disco).
 - `doodle.exe --check`: compila tudo sem abrir janela e lista os erros.
 - `show_debug_message(...)` escreve na janela de console do simulador.
+- `doodle.exe --debug`: pausa na primeira instrução da VM. No prompt, `continue` segue, `step` avança um opcode, `inspect` mostra arquivo/linha e valores locais/da pilha/campos, `b arquivo:linha` adiciona breakpoint, `d arquivo:linha` remove e `quit` interrompe a execução.
 - Erros comuns:
 
 | Mensagem | Causa |
@@ -972,6 +973,7 @@ A cadência é escolhida por jogo via `fps:` em `info.txt`, sem teto global (se�
 | Triângulos | 30 000 por quadro | Aviso no terminal e o contador fica vermelho |
 | Desenhos | 600 por quadro | Idem |
 | Mídia | 8 MB de textura e som carregados | Idem |
+| Estado do jogo | Estimativa de 16 MiB por jogo após os callbacks de cada quadro | O jogo congela com diagnóstico e HOME retorna ao firmware; é uma estimativa do estado VM vivo, não do processo inteiro |
 | Luzes | 8 por quadro | A nona é recusada (`light_point` devolve `false`) |
 | Vozes de áudio | 24 ao mesmo tempo, como o PS1 | A mais antiga (fora as de loop e posicionais) cede o lugar |
 | Jogadores | 2 controles | O teclado conta como jogador 1 |

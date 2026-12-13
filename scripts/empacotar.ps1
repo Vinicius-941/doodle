@@ -55,11 +55,12 @@ Para ligar, e so abrir doodle.exe. Nao precisa instalar nada.
   Controle de XInput (Xbox) funciona plugado, ate dois jogadores.
 
   F11 ou Alt+Enter: tela cheia       F3: contadores de desempenho
+  Depurador: doodle.exe --debug (continue, step, inspect, breakpoint por arquivo/linha)
 
 A lista de botoes tambem esta no console, em Configuracoes > Controles.
 Para fechar o console, use "Desligar o console", na coluna Configuracoes.
 
-A tela do console tem 320 x 180 pixels e o simulador roda sincronizado com o monitor (normalmente 60 quadros por segundo).
+A tela do console tem 320 x 180 pixels. Cada jogo pode escolher seu ritmo com o campo fps: em info.txt; não há teto global de quadros por segundo.
 Os jogos ficam em games\, um por pasta; os saves, em saves\.
 A loja procura o endereco gravado em saves\sistema.sav (padrao http://localhost:8080; tambem aceita file:///C:/... para catalogo local).
 
