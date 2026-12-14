@@ -54,11 +54,13 @@ struct Render3D::Impl {
     doodle::platform::Resources* resources=nullptr;
     ProgramContextProvider context;
     TextureProvider texture;
+    ImageProvider image;
     Camera camera;
     Vec3d ambient{0.35,0.35,0.4};
     std::vector<Light> lights;
     double time=0;
     std::size_t calls=0;
+    std::size_t terrainCalls=0;
     bool projectionReady=false;
     bool ps1=false;
     std::map<std::string,Model> models;
@@ -142,6 +144,7 @@ struct Render3D::Impl {
         glColor4f(1,1,1,1);
         glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0,320,180,0,-1000,1000);
         glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+        projectionReady=false;
         // A subsequent draw_mesh must rebuild the camera projection after this 2D restore.
         projectionReady=false;
     }
@@ -198,6 +201,54 @@ struct Render3D::Impl {
     void drawPrimitive(int mesh,Vec3d pos,Vec3d rot,Vec3d scale,Vec3d tint,double alpha,unsigned tex) {
         if(mesh<0||mesh>4) throw std::runtime_error("mesh inválida"); prepare(); glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);glColor4d(tint.x,tint.y,tint.z,alpha);if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);emitPrimitive(mesh);glDisable(GL_TEXTURE_2D);glPopMatrix();
     }
+    using Grid = std::vector<std::vector<double>>;
+    static Grid readGrid(const std::shared_ptr<Array>& rows,const char* name) {
+        Grid g;
+        if(!rows||rows->size()<2) return g;
+        for(const auto& rowValue:*rows) {
+            const auto* row=std::get_if<std::shared_ptr<Array>>(&rowValue);
+            if(!row||(*row)->size()<2) throw std::runtime_error(std::string(name)+": cada linha precisa de 2+ números");
+            g.emplace_back();
+            for(const auto& value:**row) {
+                const auto* n=std::get_if<double>(&value);
+                if(!n) throw std::runtime_error(std::string(name)+": cada valor precisa ser numérico");
+                g.back().push_back(*n);
+            }
+            if(g.back().size()!=g.front().size()) throw std::runtime_error(std::string(name)+": todas as linhas precisam do mesmo tamanho");
+        }
+        return g;
+    }
+    static double sample(const Grid& g,double u,double v) {
+        const double fx=u*(g.front().size()-1),fz=v*(g.size()-1);
+        const std::size_t j=std::min(static_cast<std::size_t>(fx),g.front().size()-2),i=std::min(static_cast<std::size_t>(fz),g.size()-2);
+        const double tx=fx-j,tz=fz-i;
+        return (g[i][j]*(1-tx)+g[i][j+1]*tx)*(1-tz)+(g[i+1][j]*(1-tx)+g[i+1][j+1]*tx)*tz;
+    }
+    void terrain(const std::shared_ptr<Array>& input,Vec3d pos,Vec3d size,double tiling,Vec3d tint,unsigned tex,const Grid* mask) {
+        Grid h=readGrid(input,"heights");
+        if(h.empty()) h.assign(33,std::vector<double>(33,0));
+        const std::size_t rows=h.size(),cols=h.front().size();
+        auto vertex=[&](std::size_t i,std::size_t j,bool masked) {
+            auto point=[&](std::size_t r,std::size_t c){return Vec3d{(double(c)/(cols-1)-.5)*size.x,h[r][c]*size.y,(double(r)/(rows-1)-.5)*size.z};};
+            const Vec3d dx=point(i,std::min(j+1,cols-1))-point(i,j?j-1:0);
+            const Vec3d dz=point(std::min(i+1,rows-1),j)-point(i?i-1:0,j);
+            const Vec3d n=normalized(cross(dz,dx));
+            const double u=double(j)/(cols-1),v=double(i)/(rows-1); const Vec3d p=point(i,j);
+            glColor4d(tint.x,tint.y,tint.z,masked?sample(*mask,u,v):1);
+            glNormal3d(n.x,n.y,n.z); glTexCoord2d(u*tiling,v*tiling); glVertex3d(p.x,p.y,p.z);
+        };
+        prepare(); glPushMatrix(); glTranslated(pos.x,pos.y,pos.z);
+        if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);
+        if(mask) { glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthFunc(GL_LEQUAL); }
+        glBegin(GL_TRIANGLES);
+        for(std::size_t i=0;i+1<rows;++i) for(std::size_t j=0;j+1<cols;++j) {
+            vertex(i,j,mask);vertex(i+1,j,mask);vertex(i,j+1,mask);
+            vertex(i,j+1,mask);vertex(i+1,j,mask);vertex(i+1,j+1,mask);
+        }
+        glEnd();
+        if(mask) glDepthFunc(GL_LESS);
+        glDisable(GL_TEXTURE_2D);glPopMatrix();
+    }
 };
 
 Render3D::Render3D():impl(std::make_unique<Impl>()) {}
@@ -206,14 +257,15 @@ Render3D::Render3D(Render3D&&) noexcept=default;
 Render3D& Render3D::operator=(Render3D&&) noexcept=default;
 
 void Render3D::beginFrame(double elapsedSeconds) {
-    impl->time=elapsedSeconds; impl->calls=0; impl->camera=Camera{}; impl->ambient={0.35,0.35,0.4}; impl->lights.clear(); impl->projectionReady=false;
+    impl->time=elapsedSeconds; impl->calls=0; impl->terrainCalls=0; impl->camera=Camera{}; impl->ambient={0.35,0.35,0.4}; impl->lights.clear(); impl->projectionReady=false;
     impl->restore2D();
 }
 void Render3D::endFrame() { impl->restore2D(); }
 std::size_t Render3D::drawCalls() const { return impl->calls; }
+std::size_t Render3D::terrainDrawCalls() const { return impl->terrainCalls; }
 
-void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,ProgramContextProvider context,TextureProvider texture) {
-    impl->resources=&resources;impl->context=std::move(context);impl->texture=std::move(texture);
+void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,ProgramContextProvider context,TextureProvider texture,ImageProvider image) {
+    impl->resources=&resources;impl->context=std::move(context);impl->texture=std::move(texture);impl->image=std::move(image);
     vm.constants["mesh_cube"]=Value(0.0);vm.constants["mesh_sphere"]=Value(1.0);vm.constants["mesh_cylinder"]=Value(2.0);vm.constants["mesh_capsule"]=Value(3.0);vm.constants["mesh_plane"]=Value(4.0);
     vm.constants["lt_directional"]=Value(0.0);vm.constants["lt_point"]=Value(1.0);vm.constants["lt_spot"]=Value(2.0);
     vm.addNative("camera_set",[this](Instance&,std::vector<Value>& a){impl->camera.pos=vectorArg(a,0,"camera_set");impl->camera.target=vectorArg(a,1,"camera_set");impl->camera.fov=a.size()>2?number(a,2,"camera_set",60):60;impl->camera.orthoWidth=0;impl->projectionReady=false;return Value();});
@@ -246,6 +298,31 @@ void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,Pr
         const auto tint=color(static_cast<std::uint32_t>(number(a,6,"draw_mesh_mix",0xFFFFFF)));const unsigned tex=a.size()>7&&impl->texture?impl->texture(stringArg(a,7,"draw_mesh_mix")):0;
         impl->prepare();glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);
         for(std::size_t p=0;p<left.parts.size();++p){if(left.parts[p].vertices.size()!=right.parts[p].vertices.size())throw std::runtime_error("malhas incompatíveis para draw_mesh_mix");const auto id=tex?tex:left.parts[p].texture;const auto& material=left.parts[p].rgb;glColor3d(tint.x*material.x,tint.y*material.y,tint.z*material.z);if(id){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,id);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(std::size_t i=0;i<left.parts[p].vertices.size();++i){const auto& x=left.parts[p].vertices[i];const auto& y=right.parts[p].vertices[i];glNormal3d(x.normal.x+(y.normal.x-x.normal.x)*t,x.normal.y+(y.normal.y-x.normal.y)*t,x.normal.z+(y.normal.z-x.normal.z)*t);glTexCoord2d(x.u,x.v);glVertex3d(x.pos.x+(y.pos.x-x.pos.x)*t,x.pos.y+(y.pos.y-x.pos.y)*t,x.pos.z+(y.pos.z-x.pos.z)*t);}glEnd();}glDisable(GL_TEXTURE_2D);glPopMatrix();++impl->calls;impl->restore2D();return Value();
+    });
+    vm.addNative("heightmap_read",[this](Instance&,std::vector<Value>& a){
+        const std::string path=stringArg(a,0,"heightmap_read");
+        int width=0,height=0;std::vector<std::uint32_t> pixels;
+        if(!impl->image||!impl->image(path,width,height,pixels)||width<2||height<2||pixels.size()<std::size_t(width)*height)
+            throw std::runtime_error("heightmap não encontrado ou inválido: "+path);
+        const int step=std::max(1,(std::max(width,height)-1+63)/64);
+        auto rows=std::make_shared<Array>();
+        for(int y=0;y<height;y+=step){auto row=std::make_shared<Array>();for(int x=0;x<width;x+=step){const auto px=pixels[std::size_t(y)*width+x];const unsigned r=(px>>16)&255,g=(px>>8)&255,b=px&255;row->push_back(Value((r+g+b)/765.0));}rows->push_back(Value(row));}
+        return Value(rows);
+    });
+    vm.addNative("draw_terrain",[this](Instance&,std::vector<Value>& a){
+        if(a.size()<4)throw std::runtime_error("draw_terrain espera posição, tamanho, alturas e cor");
+        const auto pos=vectorArg(a,0,"draw_terrain"),size=vectorArg(a,1,"draw_terrain");
+        std::shared_ptr<Array> heights;if(a.size()>2)if(const auto* p=std::get_if<std::shared_ptr<Array>>(&a[2]))heights=*p;
+        const auto tint=color(static_cast<std::uint32_t>(number(a,3,"draw_terrain",0xFFFFFF)));
+        const double tiling=number(a,5,"draw_terrain",1);
+        unsigned baseTexture=0;if(a.size()>4&&!std::get_if<std::monostate>(&a[4])&&std::holds_alternative<std::string>(a[4])&&!std::get<std::string>(a[4]).empty()&&impl->texture)baseTexture=impl->texture(std::get<std::string>(a[4]));
+        impl->terrain(heights,pos,size,tiling,tint,baseTexture,nullptr);
+        if(a.size()>6&&std::holds_alternative<std::string>(a[6])&&!std::get<std::string>(a[6]).empty()) {
+            std::shared_ptr<Array> mask;if(a.size()>7)if(const auto* p=std::get_if<std::shared_ptr<Array>>(&a[7]))mask=*p;
+            const auto grid=Impl::readGrid(mask,"máscara");
+            if(!grid.empty()) {const auto tex=impl->texture?impl->texture(std::get<std::string>(a[6])):0;const double tile2=number(a,8,"draw_terrain",tiling);impl->terrain(heights,pos,size,tile2,{1,1,1},tex,&grid);}
+        }
+        ++impl->calls;++impl->terrainCalls;impl->restore2D();return Value();
     });
 }
 

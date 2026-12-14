@@ -13,6 +13,7 @@ object Terrain
 use TerrainCollider
 
 var heightmap = ""
+var heights = []
 var texture = ""
 var tiling = 8
 var texture2 = ""

@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +13,9 @@
 namespace doodle::linux_gl {
 
 using TextureProvider = std::function<unsigned(const std::string& relativePath)>;
+// Pixel provider packs each pixel as 0xRRGGBB and validates paths against the active mount.
+using ImageProvider = std::function<bool(const std::string& relativePath, int& width, int& height,
+                                         std::vector<std::uint32_t>& rgb)>;
 using ProgramContextProvider = std::function<doodle::ProgramContext()>;
 
 // Immediate OpenGL 2.1 compatibility renderer. The caller owns the current GL context,
@@ -26,10 +30,12 @@ public:
     Render3D& operator=(const Render3D&) = delete;
 
     void registerBindings(VM& vm, doodle::platform::Resources& resources,
-                          ProgramContextProvider context, TextureProvider texture);
+                          ProgramContextProvider context, TextureProvider texture,
+                          ImageProvider image = {});
     void beginFrame(double elapsedSeconds);
     void endFrame();
     std::size_t drawCalls() const;
+    std::size_t terrainDrawCalls() const;
 
 private:
     struct Impl;

@@ -11,6 +11,7 @@
 #include "linux_time.h"
 #include "../engine/local_catalog.h"
 #include "bytecode.h"
+#include "../sdk/physics.h"
 
 #include <chrono>
 #include <ctime>
@@ -119,6 +120,18 @@ public:
         doodle::platform::Bytes bytes; return resources.read(path, bytes);
     }
     unsigned loadTexture(const std::string& path) { return texture(path); }
+    bool loadPixels(const std::string& path, int& width, int& height, std::vector<std::uint32_t>& rgb) {
+        doodle::platform::Bytes bytes; if(!resources.read(path,bytes))return false;
+        SDL_RWops* rw=SDL_RWFromConstMem(bytes.data(),int(bytes.size()));SDL_Surface* image=IMG_Load_RW(rw,1);if(!image)return false;
+        SDL_Surface* pixels=SDL_ConvertSurfaceFormat(image,SDL_PIXELFORMAT_ARGB8888,0);SDL_FreeSurface(image);if(!pixels)return false;
+        width=pixels->w;height=pixels->h;rgb.resize(std::size_t(width)*height);
+        if(SDL_MUSTLOCK(pixels))SDL_LockSurface(pixels);
+        for(int y=0;y<height;++y)for(int x=0;x<width;++x){
+            const auto* row=reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(pixels->pixels)+std::size_t(y)*pixels->pitch);
+            const auto px=row[x];Uint8 r,g,b,a;SDL_GetRGBA(px,pixels->format,&r,&g,&b,&a);rgb[std::size_t(y)*width+x]=(std::uint32_t(r)<<16)|(std::uint32_t(g)<<8)|b;
+        }
+        if(SDL_MUSTLOCK(pixels))SDL_UnlockSurface(pixels);SDL_FreeSurface(pixels);return true;
+    }
     double measure(const std::string& text, double size) {
         if (!font) return text.size() * size * .55;
         TTF_SetFontSize(font, std::max(8, int(std::round(size * 1.5))));
@@ -206,15 +219,20 @@ int main(int argc, char** argv) {
         auto savePath = smoke ? fs::temp_directory_path()/("doodle-linux-smoke-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".sav") : root/"saves"/"portable.sav";
         MountedResources resources(root,currentContext); LinuxSaves saves(savePath); LinuxInput input; LinuxAudio audio(resources); LinuxTime time; LinuxNetwork network; LinuxSignatures signatures;
         LinuxDisplay display(window,currentContext,resources,root.string()); doodle::platform::Services services{resources,saves,input,display,audio,time,network,signatures};
+        registerPhysics(vm);
         registerHeadlessNatives(vm,allBindings,&objects);
         vm.addNative("game_list",[&ids](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>(); for(const auto& id:ids)a->push_back(Value(id)); return Value(a);});
         vm.addNative("game_title",[](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():toString(a[0]));});
         vm.addNative("store_busy",[](Instance&,std::vector<Value>&){return Value(false);});
-        doodle::platform::RuntimeBindingServices runtime{saves,input,time,[&]{return time.frameDeltaSeconds();}};
+        double simulationScale=1.0;
+        doodle::platform::RuntimeBindingServices runtime{saves,input,time,
+            [&]{return time.frameDeltaSeconds()*simulationScale;},
+            [&]{return simulationScale;},
+            [&](double value){simulationScale=std::max(0.0,value);}};
         doodle::platform::registerRuntimeBindings(vm,currentContext,runtime);
         doodle::platform::registerRenderBindings(vm,[&](const std::string& p){return display.assetExists(p);},[&](const doodle::platform::RenderCommand& c){display.draw(c);},[&](const std::string& s,double z){return display.measure(s,z);});
         doodle::linux_gl::Render3D renderer3d;
-        renderer3d.registerBindings(vm,resources,currentContext,[&](const std::string& p){return display.loadTexture(p);});
+        renderer3d.registerBindings(vm,resources,currentContext,[&](const std::string& p){return display.loadTexture(p);},[&](const std::string&p,int&w,int&h,std::vector<std::uint32_t>&rgb){return display.loadPixels(p,w,h,rgb);});
         auto audioTracker=std::make_shared<doodle::platform::AudioSourceTracker>(audio);
         doodle::platform::registerBasicAudioBindings(vm,audio);
         doodle::platform::registerAudioSourceBindings(vm,audioTracker);
@@ -229,7 +247,16 @@ int main(int argc, char** argv) {
             if(fs::exists(folder/"jogo.doobc")) return loadBytecode(readText(folder/"jogo.doobc"),vm,false,(folder/"jogo.doobc").string());
             throw std::runtime_error("game has neither main.doo nor jogo.doobc: "+id);
         };
-        for(const auto&id:ids){ auto compiledGame=loadGame(id); if(compiledGame.empty())throw std::runtime_error("game without root object: "+id);rootNames[id]=compiledGame.front()->name;for(auto&o:compiledGame){objects[o->name]=o;compiled[id].push_back(o);} }
+        auto rootFor=[&](const std::string& id,const std::vector<std::shared_ptr<ObjectDef>>& defs){
+            if(defs.empty())throw std::runtime_error("game without root object: "+id);
+            auto source=gameSource.find(id);
+            if(source!=gameSource.end()) {
+                const std::regex rootDecl(R"rx(\bobject\s+([A-Za-z_][A-Za-z0-9_]*))rx");
+                for(const auto& file:source->second)if(file.file=="main.doo"){std::smatch match;if(std::regex_search(file.source,match,rootDecl))return match[1].str();}
+            }
+            return defs.front()->name;
+        };
+        for(const auto&id:ids){ auto compiledGame=loadGame(id);rootNames[id]=rootFor(id,compiledGame);for(auto&o:compiledGame){objects[o->name]=o;compiled[id].push_back(o);} }
         std::vector<doodle::catalog::Package> catalogPackages;
         const fs::path catalogRoot = !explicitCatalog.empty() ? explicitCatalog : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
         if (fs::exists(catalogRoot/"catalogo.txt")) catalogPackages = doodle::catalog::read(catalogRoot);
@@ -257,7 +284,7 @@ int main(int argc, char** argv) {
             if(a.empty())return Value(false);const std::string id=toString(a[0]);const auto*p=packageFor(id);if(!p)return Value(false);
             doodle::catalog::install(catalogRoot,root/"games",*p);
             ids=installedGames(root);gameSource[id]=sources(root/"games"/id);registerHeadlessNatives(vm,gameSource[id],&objects);
-            auto defs=loadGame(id);if(defs.empty())throw std::runtime_error("package without root object: "+id);rootNames[id]=defs.front()->name;for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
+            auto defs=loadGame(id);rootNames[id]=rootFor(id,defs);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
         });
         vm.addNative("store_uninstall",[&](Instance&,std::vector<Value>&a){
             if(a.empty())return Value(false);const auto id=toString(a[0]);if(!doodle::ProgramContext::validProgramId(id))return Value(false);auto d=root/"games"/id;if(!fs::is_regular_file(d/".loja"))return Value(false);
@@ -265,12 +292,12 @@ int main(int argc, char** argv) {
         });
         auto findRoot=[](const auto& defs,const std::string& name){for(auto&o:defs)if(o->name==name)return o;throw std::runtime_error("root object missing: "+name);};
         std::vector<std::shared_ptr<Instance>> scene; vm.scene=&scene;
-        auto boot=[&]{scene.clear();auto o=vm.instantiate(findRoot(firmware,"Firmware"));scene.push_back(o);vm.call(*o,"create");}; boot();
-        auto transitionLaunch=[&](const std::string&id){ auto& defs=compiled.at(id); scene.clear();auto o=vm.instantiate(findRoot(defs,rootNames.at(id)));scene.push_back(o);vm.call(*o,"create");};
+        auto boot=[&]{simulationScale=1;scene.clear();auto o=vm.instantiate(findRoot(firmware,"Firmware"));scene.push_back(o);vm.call(*o,"create");}; boot();
+        auto transitionLaunch=[&](const std::string&id){ simulationScale=1;auto& defs=compiled.at(id); scene.clear();auto o=vm.instantiate(findRoot(defs,rootNames.at(id)));scene.push_back(o);vm.call(*o,"create");};
         auto transitionHome=[&]{boot();};
         std::deque<SDL_Keycode> injected; bool releasing=false; SDL_Keycode activeKey=SDLK_UNKNOWN;
         auto tap=[&](SDL_Keycode key){injected.push_back(key);};
-        int stage=0, stageFrames=0; bool sawQuadrado=false,sawDooCraft=false,saw3d=false,sawStore=false,sawInstalledLaunch=false; std::size_t threeDCalls=0;
+        int stage=0, stageFrames=0; bool sawQuadrado=false,sawDooCraft=false,saw3d=false,sawStore=false,sawInstalledLaunch=false; std::size_t threeDCalls=0,terrainCalls=0;
         while(!input.quit) {
             input.poll(); time.nextFrame(); display.resize(); display.begin(); renderer3d.beginFrame(time.monotonicSeconds());
             if(smoke && !injected.empty()) {
@@ -279,17 +306,16 @@ int main(int argc, char** argv) {
                 else {e.type=SDL_KEYUP;e.key.keysym.sym=activeKey;SDL_PushEvent(&e);injected.pop_front();releasing=false;}
             }
             doodle::RuntimeLifecycle::FrameHooks h;
-            h.empty=[&]{return scene.empty();}; h.update=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"step");}; h.draw=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
+            h.empty=[&]{return scene.empty();}; h.update=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"step");}; h.physics=[&]{physicsStep(vm,scene,time.frameDeltaSeconds()*simulationScale);}; h.draw=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
             h.destroyDead=[&]{for(auto&i:scene)if(!i->alive)vm.call(*i,"destroy");}; h.rootAlive=[&]{return !scene.empty()&&scene.front()->alive;};
             h.removeDead=[&]{scene.erase(std::remove_if(scene.begin(),scene.end(),[](auto&i){return !i->alive;}),scene.end());};
             lifecycle.runFrame(h,true);
             audioTracker->update();
             if(!lifecycle.session().current().isFirmware() && input.justPressed(BTN_HOME)) lifecycle.requestHome();
-            renderer3d.endFrame(); threeDCalls=std::max(threeDCalls,renderer3d.drawCalls());
+            renderer3d.endFrame(); threeDCalls=std::max(threeDCalls,renderer3d.drawCalls());terrainCalls=std::max(terrainCalls,renderer3d.terrainDrawCalls());
             lifecycle.drainTransitions({transitionLaunch,transitionHome});
             if(smoke) {
                 const auto activeId=lifecycle.session().current().id();
-                auto rootName=scene.empty()?std::string():scene.front()->def->name;
                 const bool lojaOnScreen=std::any_of(scene.begin(),scene.end(),[](const auto& i){return i->alive&&i->def->name=="Loja";});
                 if(activeId=="quadrado") sawQuadrado=true;
                 if(activeId=="doo-craft") sawDooCraft=true;
@@ -317,9 +343,9 @@ int main(int argc, char** argv) {
         if(smoke) {
             std::string quadradoSave, craftSave, firmwareSave;
             LinuxSaves reloaded(savePath);
-            if(!sawQuadrado||!sawDooCraft||!saw3d||!sawStore||!sawInstalledLaunch||threeDCalls==0||!reloaded.read("game:quadrado",quadradoSave)||!reloaded.read("game:doo-craft",craftSave)||!reloaded.read("firmware:sistema",firmwareSave))
+            if(!sawQuadrado||!sawDooCraft||!saw3d||!sawStore||!sawInstalledLaunch||threeDCalls==0||terrainCalls==0||!reloaded.read("game:quadrado",quadradoSave)||!reloaded.read("game:doo-craft",craftSave)||!reloaded.read("firmware:sistema",firmwareSave))
                 throw std::runtime_error("SDL smoke missing one or more real game/save/store flows");
-            std::cout<<"ok SDL/OpenGL lifecycle=firmware>quadrado>doo-craft>test-3d>firmware store=local-install-and-launch saves=firmware,quadrado,doo-craft draw_mesh_calls="<<threeDCalls<<"\n";
+            std::cout<<"ok SDL/OpenGL lifecycle=firmware>quadrado>doo-craft>test-3d>firmware store=local-install-and-launch saves=firmware,quadrado,doo-craft draw_mesh_calls="<<threeDCalls<<" terrain_calls="<<terrainCalls<<"\n";
         }
         return 0;
     } catch(const std::exception&e){std::fprintf(stderr,"ERROR %s\n",e.what());return 1;}
