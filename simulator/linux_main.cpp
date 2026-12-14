@@ -228,7 +228,7 @@ int main(int argc, char** argv) {
             for(const auto& file:files) if(file.file=="main.doo") { std::smatch match; if(std::regex_search(file.source,match,rootDecl)) return match[1].str(); }
             throw std::runtime_error("installed game has no root object in main.doo");
         };
-        for(const auto&id:ids){ rootNames[id]=discoverRoot(gameSource[id]); auto compiledGame=compileAll(gameSource[id],vm,false); for(auto&o:compiledGame){objects[o->name]=o; compiled[id].push_back(o);} }
+        for(const auto&id:ids){ rootNames[id]=discoverRoot(gameSource[id]); auto compiledGame=compileAll(gameSource[id],vm,false,prefabs); for(auto&o:compiledGame){objects[o->name]=o; compiled[id].push_back(o);} }
         std::vector<doodle::catalog::Package> catalogPackages;
         const fs::path catalogRoot = !explicitCatalog.empty() ? explicitCatalog : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
         if (fs::exists(catalogRoot/"catalogo.txt")) catalogPackages = doodle::catalog::read(catalogRoot);
@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
             if(a.empty())return Value(false);const std::string id=toString(a[0]);const auto*p=packageFor(id);if(!p)return Value(false);
             doodle::catalog::install(catalogRoot,root/"games",*p);
             ids=installedGames(root);gameSource[id]=sources(root/"games"/id);registerHeadlessNatives(vm,gameSource[id],&objects);
-            rootNames[id]=discoverRoot(gameSource[id]);auto defs=compileAll(gameSource[id],vm,false);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
+            rootNames[id]=discoverRoot(gameSource[id]);auto defs=compileAll(gameSource[id],vm,false,prefabs);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
         });
         vm.addNative("store_uninstall",[&](Instance&,std::vector<Value>&a){
             if(a.empty())return Value(false);const auto id=toString(a[0]);if(!doodle::ProgramContext::validProgramId(id))return Value(false);auto d=root/"games"/id;if(!fs::is_regular_file(d/".loja"))return Value(false);
