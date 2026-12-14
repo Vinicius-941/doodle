@@ -28,9 +28,6 @@ public:
             if (event.type == SDL_KEYDOWN && event.key.repeat == 0) current.insert(event.key.keysym.sym);
             if (event.type == SDL_KEYUP) current.erase(event.key.keysym.sym);
         }
-        const Uint8* keyboard = SDL_GetKeyboardState(nullptr);
-        set(SDLK_UP, keyboard[SDL_SCANCODE_UP]); set(SDLK_DOWN, keyboard[SDL_SCANCODE_DOWN]);
-        set(SDLK_LEFT, keyboard[SDL_SCANCODE_LEFT]); set(SDLK_RIGHT, keyboard[SDL_SCANCODE_RIGHT]);
     }
     bool held(Button b, unsigned = 0) const override { return isDown(key(b)); }
     bool justPressed(Button b, unsigned = 0) const override { return isDown(key(b)) && !wasDown(key(b)); }
@@ -53,7 +50,6 @@ private:
     }
     bool isDown(SDL_Keycode code) const { return current.count(code) != 0; }
     bool wasDown(SDL_Keycode code) const { return previous.count(code) != 0; }
-    void set(SDL_Keycode code, bool down) { if (down) current.insert(code); else current.erase(code); }
     std::set<SDL_Keycode> current, previous;
 };
 
