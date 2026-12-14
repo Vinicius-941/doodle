@@ -88,6 +88,11 @@ public: bool get(const std::string&, doodle::platform::Bytes&, std::string& erro
 class LinuxSignatures final : public doodle::platform::SignatureVerifier {
 public: bool verify(const doodle::platform::Bytes&, const doodle::platform::Bytes&, const doodle::platform::Bytes&) const override { return false; }
 };
+struct SdlGuard { ~SdlGuard() { SDL_Quit(); } };
+struct GlWindowGuard {
+    SDL_Window* window=nullptr; SDL_GLContext context=nullptr;
+    ~GlWindowGuard() { if(context) SDL_GL_DeleteContext(context); if(window) SDL_DestroyWindow(window); }
+};
 
 class LinuxDisplay final : public doodle::platform::Display {
 public:
@@ -188,10 +193,12 @@ int main(int argc, char** argv) {
         fs::path root = fs::u8path(DOODLE_ROOT), explicitCatalog; bool smoke = false;
         for (int i=1;i<argc;++i) { std::string a=argv[i]; if (a=="--root" && i+1<argc) root=fs::u8path(argv[++i]); else if(a=="--catalog"&&i+1<argc) explicitCatalog=fs::u8path(argv[++i]); else if(a=="--smoke") smoke=true; else if(a=="--help") { std::cout<<"doodle-linux [--root PATH] [--catalog PATH] [--smoke]\nKeyboard: arrows, Z/X/A/S, Enter, Backspace, Esc=HOME.\n"; return 0; } else throw std::invalid_argument("unknown argument: "+a); }
         if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_EVENTS)!=0) throw std::runtime_error(SDL_GetError());
+        SdlGuard sdlGuard;
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1); SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1); SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
         SDL_Window* window=SDL_CreateWindow("Doodle",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_SHOWN);
         if(!window) throw std::runtime_error(SDL_GetError()); SDL_GLContext gl=SDL_GL_CreateContext(window); if(!gl) throw std::runtime_error(SDL_GetError()); SDL_GL_SetSwapInterval(0);
+        GlWindowGuard windowGuard{window,gl};
 
         auto firmwareFiles=sources(root/"firmware"); std::vector<SourceFile> prefabs;
         for(const char* id:{"Canvas","Text","Image","Button","Slider","TextField","List","UIElement"}) { auto p=root/"sdk"/"prefabs"/(std::string(id)+".doo"); prefabs.push_back({p.filename().string(),readText(p)}); }
@@ -212,7 +219,9 @@ int main(int argc, char** argv) {
         doodle::platform::registerRenderBindings(vm,[&](const std::string& p){return display.assetExists(p);},[&](const doodle::platform::RenderCommand& c){display.draw(c);},[&](const std::string& s,double z){return display.measure(s,z);});
         doodle::linux_gl::Render3D renderer3d;
         renderer3d.registerBindings(vm,resources,currentContext,[&](const std::string& p){return display.loadTexture(p);});
-        doodle::platform::registerAudioBindings(vm,services);
+        auto audioTracker=std::make_shared<doodle::platform::AudioSourceTracker>(audio);
+        doodle::platform::registerBasicAudioBindings(vm,audio);
+        doodle::platform::registerAudioSourceBindings(vm,audioTracker);
         int launchRequests=0; doodle::registerSystemBindings(vm,currentContext,{[&](const std::string&id){++launchRequests;lifecycle.requestLaunch(id);return std::find(ids.begin(),ids.end(),id)!=ids.end();},[&]{lifecycle.requestHome();}});
         auto fw=firmwareFiles; fw.insert(fw.end(),prefabs.begin(),prefabs.end()); auto firmware=compileAll(firmwareFiles,vm,true,prefabs);
         for(auto&o:firmware)objects[o->name]=o; for(auto&o:compileAll(prefabs,vm,false))objects[o->name]=o;
@@ -220,7 +229,7 @@ int main(int argc, char** argv) {
         std::map<std::string,std::string> rootNames;
         auto discoverRoot=[](const std::vector<SourceFile>& files){
             const std::regex rootDecl(R"rx(\bobject\s+([A-Za-z_][A-Za-z0-9_]*))rx");
-            for(const auto& file:files) if(file.name=="main.doo") { std::smatch match; if(std::regex_search(file.source,match,rootDecl)) return match[1].str(); }
+            for(const auto& file:files) if(file.file=="main.doo") { std::smatch match; if(std::regex_search(file.source,match,rootDecl)) return match[1].str(); }
             throw std::runtime_error("installed game has no root object in main.doo");
         };
         for(const auto&id:ids){ rootNames[id]=discoverRoot(gameSource[id]); auto compiledGame=compileAll(gameSource[id],vm,false); for(auto&o:compiledGame){objects[o->name]=o; compiled[id].push_back(o);} }
@@ -277,6 +286,7 @@ int main(int argc, char** argv) {
             h.destroyDead=[&]{for(auto&i:scene)if(!i->alive)vm.call(*i,"destroy");}; h.rootAlive=[&]{return !scene.empty()&&scene.front()->alive;};
             h.removeDead=[&]{scene.erase(std::remove_if(scene.begin(),scene.end(),[](auto&i){return !i->alive;}),scene.end());};
             lifecycle.runFrame(h,true);
+            audioTracker->update();
             if(!lifecycle.session().current().isFirmware() && input.justPressed(BTN_HOME)) lifecycle.requestHome();
             renderer3d.endFrame(); threeDCalls=std::max(threeDCalls,renderer3d.drawCalls());
             lifecycle.drainTransitions({transitionLaunch,transitionHome});
@@ -314,6 +324,6 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("SDL smoke missing one or more real game/save/store flows");
             std::cout<<"ok SDL/OpenGL lifecycle=firmware>quadrado>doo-craft>test-3d>firmware store=local-install-and-launch saves=firmware,quadrado,doo-craft draw_mesh_calls="<<threeDCalls<<"\n";
         }
-        SDL_GL_DeleteContext(gl);SDL_DestroyWindow(window);SDL_Quit();return 0;
+        return 0;
     } catch(const std::exception&e){std::fprintf(stderr,"ERROR %s\n",e.what());return 1;}
 }
