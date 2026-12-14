@@ -3,20 +3,24 @@
 from pathlib import Path
 import argparse
 import shutil
+import subprocess
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("output", type=Path)
-catalog = parser.parse_args().output.resolve()
+parser.add_argument("compiler", type=Path)
+args = parser.parse_args()
+catalog = args.output.resolve()
 package_id = "quadrado-demo"
-source = root / "store-backend" / "loja" / "quadrado"
-if not (source / "jogo.doobc").is_file():
-    raise SystemExit("expected a published bytecode package at store-backend/loja/quadrado")
+source = root / "games" / "quadrado"
 package = catalog / package_id
 if catalog.exists():
     raise SystemExit(f"refusing to overwrite existing catalog: {catalog}")
 catalog.mkdir(parents=True)
 shutil.copytree(source, package)
+subprocess.run([str(args.compiler.resolve()), "--build", str(package), str(package / "jogo.doobc"), str(root)], check=True)
+for path in package.glob("*.doo"):
+    path.unlink()
 files = sorted(p for p in package.rglob("*") if p.is_file())
 lines = [f"jogo\t{package_id}", "titulo\tQuadrado local de teste", "info\tPacote binário temporário para validar a loja sem rede."]
 for path in files:

@@ -13,12 +13,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install SDL2 and Mesa dependencies
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libgl1-mesa-dev xvfb
-      - name: Prepare a disposable local catalog package
-        run: python3 scripts/make_linux_smoke_catalog.py build-linux/local-catalog
       - name: Configure Linux graphical host
         run: cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_LINUX_HOST=ON
       - name: Build VM, SDK, headless and graphical hosts
         run: cmake --build build-linux --parallel
+      - name: Prepare a disposable compiled package catalog
+        run: python3 scripts/make_linux_smoke_catalog.py build-linux/local-catalog build-linux/doo-tool
       - name: Run portable tests
         run: ctest --test-dir build-linux --output-on-failure
       - name: Boot three games and install a local package in Xvfb
