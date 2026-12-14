@@ -8,8 +8,10 @@
 #include <fstream>
 #include <iterator>
 #include <regex>
+#include <map>
 #include <set>
 #include <cstdio>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -35,7 +37,8 @@ static std::vector<SourceFile> sources(const fs::path& directory) {
     return result;
 }
 
-static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files) {
+static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files,
+                                    std::map<std::string, std::shared_ptr<ObjectDef>>* objects = nullptr) {
     std::regex call(R"rx(\b([A-Za-z_][A-Za-z0-9_]*)\s*\()rx");
     std::set<std::string> names;
     for (const auto& file : files)
@@ -53,6 +56,17 @@ static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files
             vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(false); });
         } else if (name == "delta_time" || name == "delta_time_real") {
             vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(1.0 / 60.0); });
+        } else if (name == "instance_create" && objects) {
+            vm.addNative(name, [&vm, objects](Instance&, std::vector<Value>& args) {
+                if (args.empty()) throw std::runtime_error("instance_create precisa do nome do objeto");
+                auto found = objects->find(toString(args[0]));
+                if (found == objects->end()) throw std::runtime_error("objeto inexistente: " + toString(args[0]));
+                auto instance = vm.instantiate(found->second);
+                if (!vm.scene) throw std::runtime_error("cena headless ausente");
+                vm.scene->push_back(instance);
+                vm.call(*instance, "create");
+                return Value(Ref{instance});
+            });
         } else if (name == "save_get") {
             vm.addNative(name, [](Instance&, std::vector<Value>& args) {
                 return args.size() > 1 ? args[1] : Value(0.0);
@@ -69,10 +83,12 @@ static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files
                 double size = args.size() > 1 && std::holds_alternative<double>(args[1]) ? std::get<double>(args[1]) : 9.0;
                 return Value(double(length) * size * 0.55);
             });
-        } else if (name == "min" || name == "max" || name == "make_color_rgb") {
+        } else if (name == "min" || name == "max" || name == "make_color_rgb" || name == "sin" || name == "cos") {
             vm.addNative(name, [name](Instance&, std::vector<Value>& args) {
                 if (name == "make_color_rgb") return Value(0.0);
                 double value = args.empty() || !std::holds_alternative<double>(args[0]) ? 0.0 : std::get<double>(args[0]);
+                if (name == "sin") return Value(std::sin(value));
+                if (name == "cos") return Value(std::cos(value));
                 for (std::size_t i = 1; i < args.size(); ++i) if (std::holds_alternative<double>(args[i]))
                     value = name == "min" ? std::min(value, std::get<double>(args[i]))
                                            : std::max(value, std::get<double>(args[i]));
@@ -103,9 +119,12 @@ int main() {
         firmwareBindings.insert(firmwareBindings.end(), prefabs.begin(), prefabs.end());
 
         VM vm;
-        registerHeadlessNatives(vm, firmwareBindings);
+        auto firmwareObjects = std::map<std::string, std::shared_ptr<ObjectDef>>{};
+        registerHeadlessNatives(vm, firmwareBindings, &firmwareObjects);
         auto firmware = compileAll(firmwareFiles, vm, true, prefabs);
         if (firmware.empty()) throw std::runtime_error("firmware compilou sem objetos");
+        for (const auto& object : firmware) firmwareObjects[object->name] = object;
+        for (const auto& object : compileAll(prefabs, vm, false)) firmwareObjects[object->name] = object;
 
         // Each game gets its own native table, just as separate programs do in the host.
         VM gameVm;
@@ -123,10 +142,19 @@ int main() {
         auto firmwareRoot = vm.instantiate(findRoot(firmware, "Firmware"));
         firmwareScene.push_back(firmwareRoot);
         vm.call(*firmwareRoot, "create");
-        for (int i = 0; i < 3; ++i) {
+        bool menuStarted = false;
+        for (int i = 0; i < 190; ++i) {
             vm.call(*firmwareRoot, "step");
             vm.call(*firmwareRoot, "draw");
+            for (const auto& instance : firmwareScene)
+                if (instance->def->name == "Xmb") menuStarted = true;
         }
+        if (!menuStarted) throw std::runtime_error("boot nao criou o menu XMB real");
+        auto menu = *std::find_if(firmwareScene.begin(), firmwareScene.end(), [](const auto& instance) {
+            return instance->def->name == "Xmb";
+        });
+        vm.call(*menu, "step");
+        vm.call(*menu, "draw");
 
         std::vector<std::shared_ptr<Instance>> gameScene;
         gameVm.scene = &gameScene;
@@ -136,7 +164,7 @@ int main() {
         gameVm.call(*gameRoot, "step");
         gameVm.call(*gameRoot, "draw");
 
-        std::puts("ok real sources: firmware boot/draw + quadrado create/step/draw (headless stubs)");
+        std::puts("ok real sources: firmware boot + XMB create/step/draw + quadrado create/step/draw (headless stubs)");
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "ERROR %s\n", e.what());

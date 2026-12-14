@@ -84,3 +84,8 @@ add_test(NAME real_source_host_test COMMAND real_source_host_test)
 add_executable(text_api_test tests/text_api_test.cpp)
 target_link_libraries(text_api_test PRIVATE sdk)
 add_test(NAME text_api_test COMMAND text_api_test)
+
+add_executable(platform_services_test tests/platform_services_test.cpp)
+target_link_libraries(platform_services_test PRIVATE sdk)
+target_include_directories(platform_services_test PRIVATE engine)
+add_test(NAME platform_services_test COMMAND platform_services_test)
