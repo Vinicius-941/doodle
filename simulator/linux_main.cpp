@@ -10,6 +10,7 @@
 #include "linux_audio.h"
 #include "linux_time.h"
 #include "../engine/local_catalog.h"
+#include "bytecode.h"
 
 #include <chrono>
 #include <ctime>
@@ -196,8 +197,7 @@ int main(int argc, char** argv) {
         if(!window) throw std::runtime_error(SDL_GetError()); SDL_GLContext gl=SDL_GL_CreateContext(window); if(!gl) throw std::runtime_error(SDL_GetError()); SDL_GL_SetSwapInterval(0);
         GlWindowGuard windowGuard{window,gl};
 
-        auto firmwareFiles=sources(root/"firmware"); std::vector<SourceFile> prefabs;
-        for(const char* id:{"Canvas","Text","Image","Button","Slider","TextField","List","UIElement"}) { auto p=root/"sdk"/"prefabs"/(std::string(id)+".doo"); prefabs.push_back({p.filename().string(),readText(p)}); }
+        auto firmwareFiles=sources(root/"firmware"); auto prefabs=sources(root/"sdk"/"prefabs");
         auto ids=installedGames(root); std::map<std::string,std::vector<SourceFile>> gameSource;
         std::vector<SourceFile> allBindings=firmwareFiles; allBindings.insert(allBindings.end(),prefabs.begin(),prefabs.end());
         for(const auto& id:ids) { gameSource[id]=sources(root/"games"/id); allBindings.insert(allBindings.end(),gameSource[id].begin(),gameSource[id].end()); }
@@ -223,12 +223,13 @@ int main(int argc, char** argv) {
         for(auto&o:firmware)objects[o->name]=o; for(auto&o:compileAll(prefabs,vm,false))objects[o->name]=o;
         std::map<std::string,std::vector<std::shared_ptr<ObjectDef>>> compiled;
         std::map<std::string,std::string> rootNames;
-        auto discoverRoot=[](const std::vector<SourceFile>& files){
-            const std::regex rootDecl(R"rx(\bobject\s+([A-Za-z_][A-Za-z0-9_]*))rx");
-            for(const auto& file:files) if(file.file=="main.doo") { std::smatch match; if(std::regex_search(file.source,match,rootDecl)) return match[1].str(); }
-            throw std::runtime_error("installed game has no root object in main.doo");
+        auto loadGame=[&](const std::string& id){
+            const auto folder=root/"games"/id;
+            if(fs::exists(folder/"main.doo")) return compileAll(gameSource[id],vm,false,prefabs);
+            if(fs::exists(folder/"jogo.doobc")) return loadBytecode(readText(folder/"jogo.doobc"),vm,false,(folder/"jogo.doobc").string());
+            throw std::runtime_error("game has neither main.doo nor jogo.doobc: "+id);
         };
-        for(const auto&id:ids){ rootNames[id]=discoverRoot(gameSource[id]); auto compiledGame=compileAll(gameSource[id],vm,false,prefabs); for(auto&o:compiledGame){objects[o->name]=o; compiled[id].push_back(o);} }
+        for(const auto&id:ids){ auto compiledGame=loadGame(id); if(compiledGame.empty())throw std::runtime_error("game without root object: "+id);rootNames[id]=compiledGame.front()->name;for(auto&o:compiledGame){objects[o->name]=o;compiled[id].push_back(o);} }
         std::vector<doodle::catalog::Package> catalogPackages;
         const fs::path catalogRoot = !explicitCatalog.empty() ? explicitCatalog : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
         if (fs::exists(catalogRoot/"catalogo.txt")) catalogPackages = doodle::catalog::read(catalogRoot);
@@ -256,7 +257,7 @@ int main(int argc, char** argv) {
             if(a.empty())return Value(false);const std::string id=toString(a[0]);const auto*p=packageFor(id);if(!p)return Value(false);
             doodle::catalog::install(catalogRoot,root/"games",*p);
             ids=installedGames(root);gameSource[id]=sources(root/"games"/id);registerHeadlessNatives(vm,gameSource[id],&objects);
-            rootNames[id]=discoverRoot(gameSource[id]);auto defs=compileAll(gameSource[id],vm,false,prefabs);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
+            auto defs=loadGame(id);if(defs.empty())throw std::runtime_error("package without root object: "+id);rootNames[id]=defs.front()->name;for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
         });
         vm.addNative("store_uninstall",[&](Instance&,std::vector<Value>&a){
             if(a.empty())return Value(false);const auto id=toString(a[0]);if(!doodle::ProgramContext::validProgramId(id))return Value(false);auto d=root/"games"/id;if(!fs::is_regular_file(d/".loja"))return Value(false);
