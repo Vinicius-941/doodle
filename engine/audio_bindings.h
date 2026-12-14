@@ -10,22 +10,20 @@
 
 namespace doodle::platform {
 
-inline void registerAudioBindings(VM& vm, Services& services) {
+inline void registerBasicAudioBindings(VM& vm, Audio& audio) {
     auto number = [](const std::vector<Value>& args, std::size_t index, const char* name) {
         if (index >= args.size() || !std::holds_alternative<double>(args[index]))
             throw std::runtime_error(std::string(name) + " espera um número");
         return std::get<double>(args[index]);
     };
-    auto sourceVoices = std::make_shared<std::unordered_map<const Instance*, std::vector<int>>>();
-
-    vm.addNative("audio_play_tone", [&, number](Instance&, std::vector<Value>& args) {
+    vm.addNative("audio_play_tone", [&audio, number](Instance&, std::vector<Value>& args) {
         AudioEvent event;
         event.kind = AudioEvent::Kind::Tone;
         event.value = number(args, 0, "audio_play_tone");
         event.durationSeconds = std::max(0.0, number(args, 1, "audio_play_tone") / 1000.0);
-        return Value(double(services.audio.submit(event)));
+        return Value(double(audio.submit(event)));
     });
-    auto playAsset = [&, number](std::vector<Value>& args, bool loop) {
+    auto playAsset = [&audio, number](std::vector<Value>& args, bool loop) {
         if (args.empty() || !std::holds_alternative<std::string>(args[0]))
             throw std::runtime_error("audio espera o caminho do arquivo");
         AudioEvent event;
@@ -33,7 +31,7 @@ inline void registerAudioBindings(VM& vm, Services& services) {
         event.asset = std::get<std::string>(args[0]);
         event.value = args.size() > 1 ? number(args, 1, "audio") : 1.0;
         event.loop = loop;
-        return services.audio.submit(event);
+        return audio.submit(event);
     };
     vm.addNative("audio_play_sound", [playAsset](Instance&, std::vector<Value>& args) {
         return Value(double(playAsset(args, false)));
@@ -41,20 +39,25 @@ inline void registerAudioBindings(VM& vm, Services& services) {
     vm.addNative("audio_play_loop", [playAsset](Instance&, std::vector<Value>& args) {
         return Value(double(playAsset(args, true)));
     });
-    vm.addNative("audio_stop_sound", [&](Instance&, std::vector<Value>& args) {
+    vm.addNative("audio_stop_sound", [&audio, number](Instance&, std::vector<Value>& args) {
         AudioEvent event;
         event.kind = AudioEvent::Kind::Stop;
         event.value = args.empty() ? 0.0 : number(args, 0, "audio_stop_sound");
-        services.audio.submit(event);
+        audio.submit(event);
         return Value();
     });
-    vm.addNative("system_volume", [&](Instance&, std::vector<Value>& args) {
+    vm.addNative("system_volume", [&audio, number](Instance&, std::vector<Value>& args) {
         AudioEvent event;
         event.kind = AudioEvent::Kind::MasterVolume;
         event.value = std::clamp(number(args, 0, "system_volume"), 0.0, 1.0);
-        services.audio.submit(event);
+        audio.submit(event);
         return Value();
     });
+}
+
+inline void registerAudioBindings(VM& vm, Services& services) {
+    registerBasicAudioBindings(vm, services.audio);
+    auto sourceVoices = std::make_shared<std::unordered_map<const Instance*, std::vector<int>>>();
 
     vm.components["AudioSource"] = {{"position", Value(Vec3{})}, {"sound", Value(std::string())},
                                     {"volume", Value(1.0)}, {"loop", Value(false)}, {"range", Value(20.0)}};

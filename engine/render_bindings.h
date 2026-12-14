@@ -5,6 +5,7 @@
 #include "../sdk/text_api.h"
 
 #include <stdexcept>
+#include <functional>
 #include <utility>
 
 namespace doodle::platform {
@@ -15,9 +16,13 @@ inline double renderNumber(const std::vector<Value>& args, std::size_t index, co
     throw std::runtime_error(std::string("argumento numérico inválido em ") + native);
 }
 
-inline void registerRenderBindings(VM& vm, Services& services, std::vector<RenderCommand>& commands,
+using RenderSink = std::function<void(const RenderCommand&)>;
+using AssetExists = std::function<bool(const std::string&)>;
+
+// The immediate sink preserves interleaving with 3D draws and state changes.
+inline void registerRenderBindings(VM& vm, AssetExists assetExists, RenderSink sink,
                                   doodle::text_api::Measure measure) {
-    auto emit = [&commands](RenderCommand command) { commands.push_back(std::move(command)); };
+    auto emit = [sink](RenderCommand command) { sink(command); };
     vm.addNative("draw_clear", [emit](Instance&, std::vector<Value>& args) {
         RenderCommand c; c.kind = RenderCommand::Kind::Clear; c.color = static_cast<std::uint32_t>(renderNumber(args, 0, "draw_clear")); emit(c); return Value();
     });
@@ -37,11 +42,10 @@ inline void registerRenderBindings(VM& vm, Services& services, std::vector<Rende
         c.alpha = args.size() > 6 ? renderNumber(args, 6, "draw_gradient") : 1;
         c.secondAlpha = args.size() > 7 ? renderNumber(args, 7, "draw_gradient") : 1; emit(c); return Value();
     });
-    vm.addNative("draw_sprite", [&services, emit](Instance&, std::vector<Value>& args) {
+    vm.addNative("draw_sprite", [assetExists, emit](Instance&, std::vector<Value>& args) {
         if (args.empty()) throw std::runtime_error("draw_sprite espera um caminho");
         const std::string path = toString(args[0]);
-        Bytes bytes;
-        if (!services.resources.read(path, bytes)) return Value(false);
+        if (!assetExists || !assetExists(path)) return Value(false);
         RenderCommand c; c.kind = RenderCommand::Kind::Image; c.textOrAsset = path;
         c.x = renderNumber(args, 1, "draw_sprite"); c.y = renderNumber(args, 2, "draw_sprite");
         c.width = renderNumber(args, 3, "draw_sprite"); c.height = renderNumber(args, 4, "draw_sprite");
@@ -52,6 +56,13 @@ inline void registerRenderBindings(VM& vm, Services& services, std::vector<Rende
         RenderCommand c; c.kind = RenderCommand::Kind::Text; c.x = x; c.y = y; c.textOrAsset = text;
         c.textSize = size; c.color = static_cast<std::uint32_t>(color); c.alpha = alpha; emit(c);
     });
+}
+
+inline void registerRenderBindings(VM& vm, Services& services, std::vector<RenderCommand>& commands,
+                                  doodle::text_api::Measure measure) {
+    registerRenderBindings(vm,
+        [&services](const std::string& path) { Bytes bytes; return services.resources.read(path, bytes); },
+        [&commands](const RenderCommand& command) { commands.push_back(command); }, std::move(measure));
 }
 
 inline void presentRenderCommands(Services& services, std::vector<RenderCommand>& commands) {

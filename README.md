@@ -33,7 +33,7 @@ para os serviços físicos, compile `doodle-headless` e use:
 
 ```powershell
 cmake --build build --config Release --target doodle-headless
-.\build\Release\doodle-headless.exe --root . --frames 190 --trace
+.\build\Release\doodle-headless.exe --root . --frames 240 --trace
 ```
 
 O simulador abre o firmware: um menu no estilo XMB com três colunas — Configurações,

@@ -38,8 +38,14 @@
 #include "bytecode.h"
 #include "compiler.h"
 #include "program_session.h"
+#include "runtime_lifecycle.h"
 #include "system_bindings.h"
+#include "render_bindings.h"
+#include "audio_bindings.h"
 #include "save_store.h"
+#include "platform_bindings.h"
+#include "local_catalog.h"
+#include "local_file.h"
 #include "net.h"
 #include "obj.h"
 #include "physics.h"
@@ -81,13 +87,12 @@ static fs::path root;
 static VM vm;
 static Program firmware, game;
 static Program* active = &firmware;
-static doodle::ProgramSession programSession;
+static doodle::RuntimeLifecycle runtimeLifecycle;
 static std::optional<FramePacer> activeFramePacer;
 static BOOL(WINAPI* swapIntervalFn)(int) = nullptr;
 static WallClock wallClock;
 static bool wallClockConfigured = false;
-static std::string crash, pendingLaunch;
-static bool pendingHome = false;
+static std::string crash;
 static bool fullscreen = false;    // janela em tela cheia agora
 static int pedidoTelaCheia = -1;   // o firmware pediu (0/1); aplicado no quadro, onde a janela existe
 static const int JOGADORES = 2;
@@ -895,8 +900,7 @@ static void load(Program& prog, const std::string& id, const std::string& dir, c
     spawnIn(prog, defs[0], nullptr);
     if (prog.pacing) activeFramePacer.emplace(*prog.pacing);
     else activeFramePacer.reset();
-    if (id == "sistema") programSession.bootFirmware();
-    else programSession.launchGame(id);
+    if (id == "sistema") runtimeLifecycle.session().bootFirmware();
 }
 
 static void unload(Program& prog) {  // destroy() on everything still alive, then drop the program
@@ -912,7 +916,7 @@ static void stopAllSounds() {
 static void bootFirmware() {
     stopAllSounds();
     game = Program{};
-    programSession.bootFirmware();
+    runtimeLifecycle.session().bootFirmware();
     load(firmware, "sistema", "firmware", root, true);
 }
 
@@ -932,7 +936,7 @@ static void backToFirmware() {  // a game's sounds (music loops included), vibra
     activeFramePacer.reset();
     active = &firmware;
     vm.scene = &firmware.scene;
-    if (!programSession.current().isFirmware()) programSession.returnHome();
+    if (!runtimeLifecycle.session().current().isFirmware()) runtimeLifecycle.session().returnHome();
 }
 
 static void guarded(void (*fn)()) {
@@ -969,6 +973,11 @@ static std::thread storeThread;
 static std::atomic<bool> storeBusy{false};
 static std::atomic<double> storeProgress{0};
 static std::atomic<bool> midiaNova{false};  // instalou algo: o que faltava em disco pode existir agora
+
+static std::optional<fs::path> localCatalogRoot() {
+    if (!doodle::local_file::isFileUri(storeUrl)) return std::nullopt;
+    return doodle::local_file::pathFromUri(storeUrl);
+}
 
 // Nomes que viram caminho em disco ou pedaço de URL: só o que não escapa da pasta do jogo.
 static void checkName(const std::string& s, bool slash) {
@@ -1009,7 +1018,15 @@ static void fetchCapas(const std::vector<StoreItem>& items) {
             if (arq.first != "icon.png" || arq.second > 256 * 1024) continue;
             if (!fs::exists(capaCache(it.id), ec)) {
                 try {
-                    std::string dados = net::get(storeUrl + "/" + it.id + "/icon.png", 256 * 1024);
+                    std::string dados;
+                    if (auto localRoot = localCatalogRoot()) {
+                        auto path = *localRoot / fs::u8path(it.id) / "icon.png";
+                        std::error_code sizeError;
+                        if (!fs::is_regular_file(path, sizeError) || fs::file_size(path, sizeError) > 256 * 1024) continue;
+                        dados = readFile(path);
+                    } else {
+                        dados = net::get(storeUrl + "/" + it.id + "/icon.png", 256 * 1024);
+                    }
                     std::ofstream(capaCache(it.id), std::ios::binary) << dados;
                     midiaNova = true;  // a capa que faltava existe agora: o cache de imagem tenta de novo
                 } catch (const std::exception&) {
@@ -1022,31 +1039,19 @@ static void fetchCapas(const std::vector<StoreItem>& items) {
 }
 
 static void fetchCatalog() {
-    std::string txt = net::get(storeUrl + "/catalogo.txt", 1 << 20);
+    std::vector<doodle::catalog::Package> packages;
+    if (auto localRoot = localCatalogRoot()) packages = doodle::catalog::read(*localRoot);
+    else packages = doodle::catalog::parse(net::get(storeUrl + "/catalogo.txt", 1 << 20));
     std::vector<StoreItem> items;
-    std::istringstream in(txt);
-    for (std::string line; std::getline(in, line);) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        size_t tab = line.find('\t');
-        if (tab == std::string::npos) continue;
-        std::string key = line.substr(0, tab), rest = line.substr(tab + 1);
-        if (key == "jogo") {
-            checkName(rest, false);
-            items.push_back({rest});
-        } else if (items.empty()) {
-            continue;
-        } else if (key == "titulo") {
-            items.back().title = rest;
-        } else if (key == "info") {
-            items.back().info = rest;
-        } else if (key == "arquivo") {
-            size_t t2 = rest.find('\t');
-            std::string name = rest.substr(0, t2);
-            checkName(name, true);
-            long long bytes = t2 == std::string::npos ? 0 : atoll(rest.c_str() + t2 + 1);
-            items.back().files.push_back({name, bytes});
-            items.back().size += bytes;
-        }
+    for (const auto& package : packages) {
+        StoreItem item;
+        item.id = package.id;
+        item.title = package.title.empty() ? package.id : package.title;
+        item.info = package.info;
+        item.size = static_cast<long long>(package.size);
+        for (const auto& file : package.files)
+            item.files.push_back({file.path, static_cast<long long>(file.size)});
+        items.push_back(std::move(item));
     }
     {
         std::lock_guard<std::mutex> g(storeMutex);
@@ -1066,6 +1071,30 @@ static StoreItem catalogItem(const std::string& id) {
 // Baixa para <id>.parcial e só então troca pela pasta final: um download interrompido não vira jogo quebrado.
 static void installGame(const std::string& id) {
     StoreItem item = catalogItem(id);
+    if (auto localRoot = localCatalogRoot()) {
+        std::error_code keyError;
+        fs::path publicKey = root / "loja.pub";
+        if (fs::exists(publicKey, keyError)) {
+            fs::path packageRoot = *localRoot / fs::u8path(id);
+            fs::path bytecode = packageRoot / "jogo.doobc", signature = packageRoot / "jogo.sig";
+            if (!fs::exists(bytecode, keyError) || !fs::exists(signature, keyError))
+                throw std::runtime_error("este console só instala jogo compilado e assinado pela loja");
+            if (!assinatura::confere(readFile(bytecode), readFile(signature), readFile(publicKey)))
+                throw std::runtime_error("a assinatura do jogo não confere: pacote adulterado ou de outra loja");
+        }
+        doodle::catalog::Package package;
+        package.id = item.id;
+        package.title = item.title;
+        package.info = item.info;
+        for (const auto& file : item.files) {
+            package.files.push_back({file.first, static_cast<std::uint64_t>(file.second)});
+            package.size += static_cast<std::uint64_t>(file.second);
+        }
+        doodle::catalog::install(*localRoot, root / "games", package);
+        midiaNova = true;
+        storeProgress = 1;
+        return;
+    }
     fs::path tmp = root / "games" / fs::u8path(id + ".parcial");
     std::error_code ec;
     fs::remove_all(tmp, ec);
@@ -1147,27 +1176,7 @@ static WallClock::UtcTime parseManualLocalTime(const std::string& value) {
     return WallClock::parseLocalCivil(value);
 }
 
-static Value formatClock(const char* format) {
-    std::time_t seconds;
-    std::tm fields = {};
-    if (!wallClockConfigured) {
-        seconds = std::time(nullptr);
-        localtime_s(&fields, &seconds);  // legacy local timezone with regional/DST rules from Windows
-    } else {
-        const auto civil = wallClock.nowLocal(std::chrono::system_clock::now(), std::chrono::steady_clock::now());
-        seconds = std::chrono::system_clock::to_time_t(civil);
-        gmtime_s(&fields, &seconds);  // the offset has already been applied by WallClock
-    }
-    char buf[32] = {};
-    strftime(buf, sizeof buf, format, &fields);
-    return Value(std::string(buf));
-}
-
-static doodle::ProgramContext activeProgramContext() {
-    return active == &firmware ? doodle::ProgramContext::firmware() : doodle::ProgramContext::game(active->id);
-}
-
-class SimulatorSaveRepository final : public doodle::SaveRepository {
+class SimulatorSaveRepository final : public doodle::SaveRepository, public doodle::platform::Saves {
 public:
     bool read(const std::string& nameSpace, std::string& serializedData) override {
         const std::string id = saveId(nameSpace);
@@ -1201,6 +1210,78 @@ private:
 };
 
 static SimulatorSaveRepository saveRepository;
+
+class SimulatorInputService final : public doodle::platform::Input {
+public:
+    void poll() override {}  // Main loop polls once before each frame, as before.
+    bool held(Button button, unsigned p = 0) const override {
+        return p < JOGADORES && inputs[p].held(button);
+    }
+    bool justPressed(Button button, unsigned p = 0) const override {
+        return p < JOGADORES && inputs[p].justPressed(button);
+    }
+    doodle::platform::GamepadAxes axes(unsigned p = 0) const override {
+        if (p >= JOGADORES) return {};
+        return {stickX[p], stickY[p], lookX[p], lookY[p]};
+    }
+    void vibrate(unsigned p, double lowFrequency, double highFrequency) override {
+        if (p >= JOGADORES) return;
+        XINPUT_VIBRATION vibration = {};
+        vibration.wLeftMotorSpeed = WORD(std::clamp(lowFrequency, 0.0, 1.0) * 65535);
+        vibration.wRightMotorSpeed = WORD(std::clamp(highFrequency, 0.0, 1.0) * 65535);
+        XInputSetState(p, &vibration);
+    }
+};
+
+class SimulatorTimeService final : public doodle::platform::Time {
+public:
+    double monotonicSeconds() const override {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+    double frameDeltaSeconds() const override { return dt; }
+    std::int64_t unixSeconds() const override {
+        if (wallClockConfigured) {
+            const auto utc = wallClock.nowUtc(std::chrono::system_clock::now(), std::chrono::steady_clock::now());
+            return std::chrono::duration_cast<std::chrono::seconds>(utc.time_since_epoch()).count();
+        }
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
+    int utcOffsetMinutes() const override {
+        return wallClockConfigured ? wallClock.utcOffsetMinutes() : systemUtcOffsetMinutes();
+    }
+    std::string localDateTime() const override {
+        std::time_t seconds;
+        std::tm fields = {};
+        if (!wallClockConfigured) {
+            seconds = std::time(nullptr);
+            localtime_s(&fields, &seconds);
+        } else {
+            const auto civil = wallClock.nowLocal(std::chrono::system_clock::now(), std::chrono::steady_clock::now());
+            seconds = std::chrono::system_clock::to_time_t(civil);
+            gmtime_s(&fields, &seconds);
+        }
+        char buf[24] = {};
+        std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M", &fields);
+        return buf;
+    }
+    bool configureCivilTime(int offsetMinutes, bool manual, const std::string& localDateTime) override {
+        try {
+            WallClock next(offsetMinutes);
+            if (manual) next.setManualLocal(parseManualLocalTime(localDateTime), std::chrono::steady_clock::now());
+            wallClock = next;
+            wallClockConfigured = true;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+};
+
+static SimulatorInputService simulatorInputService;
+static SimulatorTimeService simulatorTimeService;
+static doodle::platform::RuntimeBindingServices runtimeBindingServices{
+    saveRepository, simulatorInputService, simulatorTimeService, [] { return dt * timeScale; },
+    [] { return timeScale; }, [](double value) { timeScale = value; }};
 
 static std::map<std::string, Value> readSave(const std::string& id) {
     std::error_code ec;
@@ -1277,6 +1358,35 @@ static const Wav& sound(const std::string& file) {
         throw std::runtime_error(file + ": " + e.what());
     }
 }
+
+class SimulatorAudioAdapter final : public doodle::platform::Audio {
+public:
+    int submit(const doodle::platform::AudioEvent& event) override {
+        using Kind = doodle::platform::AudioEvent::Kind;
+        if (event.kind == Kind::Tone) {
+            auto samples = makeTone(event.value, event.durationSeconds * 1000.0);
+            Voice* voice = playWav(*samples, 1.0, false);
+            if (!voice) return 0;
+            voice->tone = std::move(samples);
+            return voice->id;
+        }
+        if (event.kind == Kind::Asset) {
+            Voice* voice = playWav(sound(event.asset), event.value, event.loop);
+            return voice ? voice->id : 0;
+        }
+        if (event.kind == Kind::Stop) {
+            const int id = static_cast<int>(event.value);
+            stopVoices([id](const Voice& voice) { return id == 0 || voice.id == id; });
+            return 0;
+        }
+        if (event.kind == Kind::MasterVolume) {
+            if (master) master->SetVolume(static_cast<float>(std::clamp(event.value, 0.0, 1.0)));
+            return 0;
+        }
+        return 0;
+    }
+};
+static SimulatorAudioAdapter simulatorAudioAdapter;
 
 static GLuint texture(const fs::path& p) {  // like image(), but a missing texture is an error
     GLuint t = image(p).tex;
@@ -1433,7 +1543,72 @@ static void drawMix(const Model& A, const Model& B, double t, Vec3 tint, GLuint 
 
 static double opt(Args& a, size_t i, double fallback) { return i < a.size() ? argNum(a, i) : fallback; }
 
+// Immediate OpenGL adapter for portable 2D VM commands. It intentionally executes
+// each command at the call site so 2D/3D draws retain their original interleaving.
+static void executeRenderCommand(const doodle::platform::RenderCommand& command) {
+    using Kind = doodle::platform::RenderCommand::Kind;
+    switch (command.kind) {
+    case Kind::Clear: {
+        const auto color = command.color;
+        glClearColor((color >> 16 & 255) / 255.f, (color >> 8 & 255) / 255.f, (color & 255) / 255.f, 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        break;
+    }
+    case Kind::Rectangle:
+        rect(command.x, command.y, command.width, command.height, command.color, command.alpha);
+        break;
+    case Kind::Gradient:
+        mode2D();
+        glBegin(GL_QUADS);
+        setColor(command.color, command.alpha);
+        glVertex2d(command.x, command.y); glVertex2d(command.x + command.width, command.y);
+        setColor(command.secondColor, command.secondAlpha);
+        glVertex2d(command.x + command.width, command.y + command.height);
+        glVertex2d(command.x, command.y + command.height);
+        glEnd();
+        break;
+    case Kind::Text:
+        text(command.x, command.y, command.textOrAsset, command.textSize, command.color, command.alpha);
+        break;
+    case Kind::Image: {
+        const Image& img = image(active->base / fs::u8path(command.textOrAsset));
+        if (!img.tex) break;
+        mode2D();
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, img.tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        setColor(0xFFFFFF, command.alpha);
+        glBegin(GL_QUADS);
+        glTexCoord2d(0, 1); glVertex2d(command.x, command.y);
+        glTexCoord2d(1, 1); glVertex2d(command.x + command.width, command.y);
+        glTexCoord2d(1, 0); glVertex2d(command.x + command.width, command.y + command.height);
+        glTexCoord2d(0, 0); glVertex2d(command.x, command.y + command.height);
+        glEnd();
+        glDisable(GL_TEXTURE_2D);
+        break;
+    }
+    case Kind::Line:
+        mode2D();
+        setColor(command.color, command.alpha);
+        glBegin(GL_LINES);
+        glVertex2d(command.x, command.y); glVertex2d(command.x + command.width, command.y + command.height);
+        glEnd();
+        break;
+    }
+}
+
+class SimulatorRenderAdapter {
+public:
+    bool assetExists(const std::string& relativePath) const {
+        return image(active->base / fs::u8path(relativePath)).tex != 0;
+    }
+    void submit(const doodle::platform::RenderCommand& command) const { executeRenderCommand(command); }
+};
+static SimulatorRenderAdapter simulatorRenderAdapter;
+
 static void registerSdk() {
+    doodle::platform::registerRuntimeBindings(vm, [] { return runtimeLifecycle.session().current(); }, runtimeBindingServices);
     auto lower = [](std::string s) {  // btn_a, mesh_cube: constantes em minúsculo, como as da GML
         for (char& c : s) c = (char)tolower((unsigned char)c);
         return s;
@@ -1461,52 +1636,11 @@ static void registerSdk() {
         auto c = [&](size_t i) { return std::clamp((int)argNum(a, i), 0, 255); };
         return Value(double(c(0) << 16 | c(1) << 8 | c(2)));
     });
-    vm.addNative("draw_clear", [](Instance&, Args& a) {  // fills the screen (scissored to it) and resets depth
-        int c = (int)argNum(a, 0);
-        glClearColor((c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, 1);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        return Value();
-    });
-    // 2D calls take an optional last `alpha` (0..1, default 1) for fades and translucent panels
-    vm.addNative("draw_rectangle", [](Instance&, Args& a) {  // (x, y, w, h, color, alpha)
-        rect(argNum(a, 0), argNum(a, 1), argNum(a, 2), argNum(a, 3), argNum(a, 4), opt(a, 5, 1));
-        return Value();
-    });
-    vm.addNative("draw_gradient", [](Instance&, Args& a) {  // (x, y, w, h, top color, bottom color, top alpha, bottom alpha)
-        double x = argNum(a, 0), y = argNum(a, 1), w = argNum(a, 2), h = argNum(a, 3);
-        mode2D();
-        glBegin(GL_QUADS);
-        setColor(argNum(a, 4), opt(a, 6, 1));
-        glVertex2d(x, y); glVertex2d(x + w, y);
-        setColor(argNum(a, 5), opt(a, 7, 1));
-        glVertex2d(x + w, y + h); glVertex2d(x, y + h);
-        glEnd();
-        return Value();
-    });
-    doodle::text_api::registerBindings(vm,
-        [](const std::string& value, double size) { return textWidth(value, size); },
-        [](double x, double y, const std::string& value, double size, double color, double alpha) {
-            text(x, y, value, size, color, alpha);
-        });
-    vm.addNative("draw_sprite", [](Instance&, Args& a) {  // (path, x, y, w, h, alpha) -> false if the file is missing
-        const Image& img = image(active->base / fs::u8path(str(a, 0)));
-        if (!img.tex) return Value(false);
-        double x = argNum(a, 1), y = argNum(a, 2), w = argNum(a, 3), h = argNum(a, 4);
-        mode2D();
-        glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, img.tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);  // smooth when UI icons are scaled
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        setColor(0xFFFFFF, opt(a, 5, 1));
-        glBegin(GL_QUADS);
-        glTexCoord2d(0, 1); glVertex2d(x, y);  // screen y grows down, texture t grows up
-        glTexCoord2d(1, 1); glVertex2d(x + w, y);
-        glTexCoord2d(1, 0); glVertex2d(x + w, y + h);
-        glTexCoord2d(0, 0); glVertex2d(x, y + h);
-        glEnd();
-        glDisable(GL_TEXTURE_2D);
-        return Value(true);
-    });
+    doodle::platform::registerRenderBindings(vm,
+        [](const std::string& path) { return simulatorRenderAdapter.assetExists(path); },
+        [](const doodle::platform::RenderCommand& command) { simulatorRenderAdapter.submit(command); },
+        [](const std::string& value, double size) { return textWidth(value, size); });
+    doodle::platform::registerBasicAudioBindings(vm, simulatorAudioAdapter);
 
     // ponytail: perspective only; add an orthographic variant when a game needs it
     vm.addNative("camera_set", [](Instance&, Args& a) {  // (position, target, fov = 60)
@@ -1670,8 +1804,6 @@ static void registerSdk() {
     });
 
     // O jogador é sempre o último argumento e vale 1 por padrão; o teclado é sempre o jogador 1.
-    vm.addNative("button_check", [](Instance&, Args& a) { return Value(inputs[player(a, 1)].held(static_cast<Button>(button(a)))); });
-    vm.addNative("button_check_pressed", [](Instance&, Args& a) { return Value(justPressed(player(a, 1), button(a))); });
     vm.addNative("stick_x", [](Instance&, Args& a) { return Value(stickX[player(a, 0)]); });  // analógico esquerdo, -1..1
     vm.addNative("stick_y", [](Instance&, Args& a) { return Value(stickY[player(a, 0)]); });  // 1 = para cima/para frente
     vm.addNative("look_x", [](Instance&, Args& a) { return Value(lookX[player(a, 0)]); });    // analógico direito
@@ -1707,27 +1839,6 @@ static void registerSdk() {
         return Value(XInputGetState(player(a, 0), &xs) == ERROR_SUCCESS);
     });
 
-    // Devolvem um id para audio_stop_sound(id).
-    vm.addNative("audio_play_sound", [](Instance&, Args& a) {  // ("tiro.wav", volume = 1)
-        Voice* v = playWav(sound(str(a, 0)), a.size() > 1 ? argNum(a, 1) : 1, false);
-        return Value(double(v ? v->id : 0));
-    });
-    vm.addNative("audio_play_tone", [](Instance&, Args& a) {  // (Hz, ms): bipe sintetizado, sem arquivo
-        auto t = makeTone(argNum(a, 0), argNum(a, 1));
-        Voice* v = playWav(*t, 1, false);
-        if (v) v->tone = t;
-        return Value(double(v ? v->id : 0));
-    });
-    vm.addNative("audio_play_loop", [](Instance&, Args& a) {  // ("music.wav", volume = 1) -> id; plays until stopped
-        Voice* v = playWav(sound(str(a, 0)), a.size() > 1 ? argNum(a, 1) : 1, true);
-        return Value(double(v ? v->id : 0));
-    });
-    vm.addNative("audio_stop_sound", [](Instance&, Args& a) {  // (id) stops that sound; () stops everything
-        int id = a.empty() ? 0 : (int)argNum(a, 0);
-        stopVoices([&](const Voice& v) { return !id || v.id == id; });
-        return Value();
-    });
-
     // use AudioSource: the object's `sound` plays at its `position` and fades out at `range` from the camera
     vm.components["AudioSource"] = {{"position", Value(Vec3{})}, {"sound", Value(std::string())}, {"volume", Value(1.0)},
                                     {"loop", Value(false)}, {"range", Value(20.0)}};
@@ -1749,36 +1860,6 @@ static void registerSdk() {
     vm.addNative("audio_source_stop", [](Instance& self, Args&) {
         stopVoices([&](const Voice& v) { return v.source.lock().get() == &self; });
         return Value();
-    });
-
-    vm.addNative("delta_time", [](Instance&, Args&) { return Value(dt * timeScale); });
-    vm.addNative("delta_time_real", [](Instance&, Args&) { return Value(dt); });  // ignores pause (for UI)
-    vm.addNative("time_scale", [](Instance&, Args&) { return Value(timeScale); });
-    vm.addNative("time_set_scale", [](Instance&, Args& a) {  // 0 = paused, 1 = normal, 0.5 = slow motion
-        timeScale = std::max(0.0, argNum(a, 0));
-        return Value();
-    });
-    vm.addNative("clock_time", [](Instance&, Args&) { return formatClock("%H:%M"); });
-    vm.addNative("clock_date", [](Instance&, Args&) { return formatClock("%d/%m"); });
-    vm.addNative("system_clock_offset", [](Instance&, Args&) {
-        return Value(double(wallClockConfigured ? wallClock.utcOffsetMinutes() : systemUtcOffsetMinutes()));
-    });
-    vm.addNative("system_clock_config", [](Instance&, Args& a) {
-        try {
-            if (a.size() < 2) return Value(false);
-            const double offset = argNum(a, 0);
-            if (std::floor(offset) != offset || offset < -14 * 60 || offset > 14 * 60) return Value(false);
-            WallClock next(static_cast<int>(offset));
-            if (truthy(a[1])) {
-                if (a.size() < 3) return Value(false);
-                next.setManualLocal(parseManualLocalTime(str(a, 2)), std::chrono::steady_clock::now());
-            }
-            wallClock = next;  // commit only after the complete setting was validated
-            wallClockConfigured = true;
-            return Value(true);
-        } catch (...) {
-            return Value(false);
-        }
     });
 
     // store: installed games come from games/; saves live in saves/<id>.sav (the online store doesn't exist yet)
@@ -1847,23 +1928,6 @@ static void registerSdk() {
     vm.addNative("game_info", [](Instance&, Args& a) {  // (id, campo): qualquer "campo:" do info.txt, "" se não tem
         return Value(infoField(str(a, 0), str(a, 1)));
     });
-    vm.addNative("save_set", [](Instance&, Args& a) {  // (key, value): the running program's own save data
-        if (a.size() < 2) throw std::runtime_error("store.save espera (chave, valor)");
-        doodle::ScopedSaveStore store(activeProgramContext(), saveRepository);
-        std::string serialized;
-        auto kv = store.read(serialized) ? decodeSave(serialized) : std::map<std::string, Value>{};
-        kv[str(a, 0)] = a[1];
-        std::string text = encodeSave(kv);  // validates before touching the file
-        if (!store.write(text)) throw std::runtime_error("não foi possível gravar o save");
-        return Value();
-    });
-    vm.addNative("save_get", [](Instance&, Args& a) {  // (key, default)
-        doodle::ScopedSaveStore store(activeProgramContext(), saveRepository);
-        std::string serialized;
-        auto kv = store.read(serialized) ? decodeSave(serialized) : std::map<std::string, Value>{};
-        auto it = kv.find(str(a, 0));
-        return it != kv.end() ? it->second : a.size() > 1 ? a[1] : Value();
-    });
     vm.addNative("game_size", [](Instance&, Args& a) {  // quanto o jogo ocupa em disco, em bytes
         std::error_code ec;
         long long total = 0;
@@ -1879,17 +1943,15 @@ static void registerSdk() {
     });
 
     // system: firmware only (enforced by the compiler)
-    doodle::registerSystemBindings(vm, [] { return programSession.current(); }, {
-        [](const std::string& id) { pendingLaunch = id; return true; },
-        [] { pendingHome = true; },
+    doodle::registerSystemBindings(vm, [] { return runtimeLifecycle.session().current(); }, {
+        [](const std::string& id) {
+            try { runtimeLifecycle.requestLaunch(id); return true; } catch (...) { return false; }
+        },
+        [] { runtimeLifecycle.requestHome(); },
     });
     vm.addNative("system_fullscreen", [](Instance&, Args& a) {  // com argumento liga/desliga; sem, só responde
         if (!a.empty()) pedidoTelaCheia = truthy(a[0]) ? 1 : 0;
         return Value(pedidoTelaCheia >= 0 ? pedidoTelaCheia == 1 : fullscreen);
-    });
-    vm.addNative("system_volume", [](Instance&, Args& a) {  // 0..1, the whole console
-        if (master) master->SetVolume((float)std::clamp(argNum(a, 0), 0.0, 1.0));
-        return Value();
     });
     vm.addNative("system_delete_save", [](Instance&, Args& a) {
         std::error_code ec;
@@ -1967,45 +2029,69 @@ static void frame() {
         backToFirmware();
         return;
     }
-    if (pendingHome) {
-        pendingHome = false;
+    doodle::FrameResult frameResult = doodle::FrameResult::Empty;
+    try {
+        frameResult = runtimeLifecycle.runFrame({
+        [&] { return active->scene.empty(); },
+        [&] { tickAlarms(vm, active->scene); },
+        [&] {
+            auto& scene = active->scene;
+            for (size_t i = 0; i < scene.size(); i++) if (scene[i]->alive) vm.call(*scene[i], "step");
+        },
+        [&] { physicsStep(vm, active->scene, dt * timeScale); },
+        [&] {
+            auto& scene = active->scene;
+            for (size_t i = 0; i < scene.size(); i++) if (scene[i]->alive) vm.call(*scene[i], "draw");
+        },
+        [&] {
+            auto& scene = active->scene;
+            for (size_t i = 0; i < scene.size(); i++) if (!scene[i]->alive) vm.call(*scene[i], "destroy");
+        },
+        [&] { return active->scene[0]->alive; },
+        [&] {
+            auto& scene = active->scene;
+            scene.erase(std::remove_if(scene.begin(), scene.end(), [](auto& i) { return !i->alive; }), scene.end());
+        },
+        [&] {
+            // Approximate reachable VM state after callbacks, excluding shared media and host allocations.
+            doodle::vm_memory::enforceGameBudget(active->scene);
+        }
+        }, timeScale > 0);
+    } catch (const std::exception& e) {
+        crash = e.what();
+        fprintf(stderr, "%s\n", crash.c_str());
+        return;
+    }
+
+    if (frameResult == doodle::FrameResult::RootDestroyed) {
         if (active == &game) {
-            guarded([] { unload(game); });
-            backToFirmware();
+            try {
+                unload(game);
+                backToFirmware();
+            } catch (const std::exception& e) {
+                crash = e.what();
+                fprintf(stderr, "%s\n", crash.c_str());
+            }
+        } else {
+            PostQuitMessage(0);
         }
         return;
     }
-    guarded([] {
-        // Frame lifecycle: update() on everyone -> physics (+ on_collision) -> draw() -> destroy() on the dead.
-        // Indexed loops: instances spawned during the frame join in right away.
-        auto& scene = active->scene;
-        if (scene.empty()) return;
-        if (timeScale > 0) tickAlarms(vm, scene);  // pausa (escala 0) segura os alarmes também
-        for (size_t i = 0; i < scene.size(); i++) if (scene[i]->alive) vm.call(*scene[i], "step");
-        physicsStep(vm, scene, dt * timeScale);
-        for (size_t i = 0; i < scene.size(); i++) if (scene[i]->alive) vm.call(*scene[i], "draw");
-        for (size_t i = 0; i < scene.size(); i++) if (!scene[i]->alive) vm.call(*scene[i], "destroy");
-        if (!scene[0]->alive) {  // the root destroyed itself: a game exits to the menu, the firmware powers off
-            if (active == &game) {
-                unload(game);
-                backToFirmware();
-            } else {
-                PostQuitMessage(0);
+
+    try {
+        runtimeLifecycle.drainTransitions({
+            [&](const std::string& id) { load(game, id, "games/" + id, gameDir(id), false); },
+            [&] {
+                if (active == &game) {
+                    unload(game);
+                    backToFirmware();
+                }
             }
-            return;
-        }
-        scene.erase(std::remove_if(scene.begin(), scene.end(), [](auto& i) { return !i->alive; }), scene.end());
-        if (active == &game) {
-            // A measured checkpoint after the frame callbacks. The VM currently uses the host allocator,
-            // so this is an estimate of reachable game state, not an allocation-time hard guard.
-            doodle::vm_memory::enforceGameBudget(scene);
-        }
-        if (!pendingLaunch.empty()) {
-            std::string id;
-            id.swap(pendingLaunch);
-            load(game, id, "games/" + id, gameDir(id), false);
-        }
-    });
+        });
+    } catch (const std::exception& e) {
+        crash = e.what();
+        fprintf(stderr, "%s\n", crash.c_str());
+    }
 }
 
 static int checkAll() {

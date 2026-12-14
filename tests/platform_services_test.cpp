@@ -1,5 +1,6 @@
 #include "platform_services.h"
 #include "platform_bindings.h"
+#include "render_bindings.h"
 #include "compiler.h"
 
 #include <map>
@@ -119,5 +120,41 @@ function run() {
         time.configuredValue != "2026-12-14 21:10") return 14;
     if (saves.dataByNamespace.count("firmware:sistema") != 1) return 15;
     if (saves.dataByNamespace.count("game:quadrado") != 1) return 16;
+
+    doodle::ProgramContext current = doodle::ProgramContext::firmware();
+    saves.erase("firmware:sistema");
+    saves.erase("game:quadrado");
+    double scale = 1;
+    RuntimeBindingServices runtime{ saves, input, time, {}, [&] { return scale; }, [&](double value) { scale = value; } };
+    VM dynamicVm;
+    registerRuntimeBindings(dynamicVm, [&current] { return current; }, runtime);
+    auto dynamicProbe = dynamicVm.instantiate(compile(R"(
+object DynamicContextProbe
+function run() { save_set("owner", "active") time_set_scale(0.5) }
+)", "dynamic-context.doo", dynamicVm, true));
+    dynamicVm.call(*dynamicProbe, "run");
+    if (scale != 0.5) return 19;
+    current = doodle::ProgramContext::game("quadrado");
+    dynamicVm.call(*dynamicProbe, "run");
+    if (saves.dataByNamespace.size() != 2 || !saves.dataByNamespace.count("firmware:sistema") ||
+        !saves.dataByNamespace.count("game:quadrado"))
+        return 17;
+
+    VM renderVm;
+    std::vector<RenderCommand::Kind> order;
+    registerRenderBindings(renderVm, [](const std::string&) { return true; },
+        [&](const RenderCommand& command) { order.push_back(command.kind); },
+        [](const std::string& value, double size) { return value.size() * size * 0.5; });
+    auto renderProbe = renderVm.instantiate(compile(R"(
+object ImmediateDraw
+function draw() {
+    draw_rectangle(1, 2, 3, 4, 0xFFCC00)
+    draw_text(5, 6, "Dudu", 9, 0x000000)
+    draw_clear(0xFFFFFF)
+}
+)", "immediate.doo", renderVm, false));
+    renderVm.call(*renderProbe, "draw");
+    if (order != std::vector<RenderCommand::Kind>{RenderCommand::Kind::Rectangle, RenderCommand::Kind::Text,
+                                                   RenderCommand::Kind::Clear}) return 18;
     return 0;
 }
