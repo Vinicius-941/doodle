@@ -22,4 +22,4 @@ jobs:
       - name: Run portable tests
         run: ctest --test-dir build-linux --output-on-failure
       - name: Boot three games and install a local package in Xvfb
-        run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build-linux/doodle-linux --root . --catalog build-linux/local-catalog --smoke
+        run: xvfb-run -a env SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 ./build-linux/doodle-linux --root . --catalog build-linux/local-catalog --smoke
