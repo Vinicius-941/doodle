@@ -326,11 +326,11 @@ int main(int argc, char** argv) {
                 if(stage==0 && stageFrames>240){tap(SDLK_z);stage=1;stageFrames=0;}
                 else if(stage==1 && activeId=="quadrado" && stageFrames==2){tap(SDLK_z);}
                 else if(stage==1 && activeId=="quadrado" && stageFrames>55){tap(SDLK_ESCAPE);stage=2;stageFrames=0;}
-                else if(stage==2 && lifecycle.session().current().isFirmware() && stageFrames>5){tap(SDLK_DOWN);tap(SDLK_z);stage=3;stageFrames=0;}
+                else if(stage==2 && lifecycle.session().current().isFirmware() && stageFrames>240){tap(SDLK_DOWN);tap(SDLK_z);stage=3;stageFrames=0;}
                 else if(stage==3 && activeId=="doo-craft" && stageFrames>55){tap(SDLK_ESCAPE);stage=4;stageFrames=0;}
-                else if(stage==4 && lifecycle.session().current().isFirmware() && stageFrames>5){tap(SDLK_DOWN);tap(SDLK_z);stage=5;stageFrames=0;}
+                else if(stage==4 && lifecycle.session().current().isFirmware() && stageFrames>240){tap(SDLK_DOWN);tap(SDLK_z);stage=5;stageFrames=0;}
                 else if(stage==5 && activeId=="test-3d" && stageFrames>90){tap(SDLK_ESCAPE);stage=6;stageFrames=0;}
-                else if(stage==6 && lifecycle.session().current().isFirmware() && stageFrames>5){tap(SDLK_RIGHT);tap(SDLK_z);stage=7;stageFrames=0;}
+                else if(stage==6 && lifecycle.session().current().isFirmware() && stageFrames>240){tap(SDLK_RIGHT);tap(SDLK_z);stage=7;stageFrames=0;}
                 else if(stage==7 && lojaOnScreen && stageFrames>60){tap(SDLK_z);stage=8;stageFrames=0;}
                 else if(stage==8 && fs::is_regular_file(root/"games"/"quadrado-demo"/".loja") && stageFrames>20){tap(SDLK_z);stage=9;stageFrames=0;}
                 else if(stage==9 && activeId=="quadrado-demo" && stageFrames>55){tap(SDLK_ESCAPE);stage=10;stageFrames=0;}
