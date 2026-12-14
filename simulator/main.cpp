@@ -38,6 +38,7 @@
 #include "bytecode.h"
 #include "compiler.h"
 #include "program_session.h"
+#include "system_bindings.h"
 #include "save_store.h"
 #include "net.h"
 #include "obj.h"
@@ -86,6 +87,7 @@ static BOOL(WINAPI* swapIntervalFn)(int) = nullptr;
 static WallClock wallClock;
 static bool wallClockConfigured = false;
 static std::string crash, pendingLaunch;
+static bool pendingHome = false;
 static bool fullscreen = false;    // janela em tela cheia agora
 static int pedidoTelaCheia = -1;   // o firmware pediu (0/1); aplicado no quadro, onde a janela existe
 static const int JOGADORES = 2;
@@ -1877,7 +1879,10 @@ static void registerSdk() {
     });
 
     // system: firmware only (enforced by the compiler)
-    vm.addNative("system_launch", [](Instance&, Args& a) { pendingLaunch = str(a, 0); return Value(); });
+    doodle::registerSystemBindings(vm, [] { return programSession.current(); }, {
+        [](const std::string& id) { pendingLaunch = id; return true; },
+        [] { pendingHome = true; },
+    });
     vm.addNative("system_fullscreen", [](Instance&, Args& a) {  // com argumento liga/desliga; sem, só responde
         if (!a.empty()) pedidoTelaCheia = truthy(a[0]) ? 1 : 0;
         return Value(pedidoTelaCheia >= 0 ? pedidoTelaCheia == 1 : fullscreen);
@@ -1960,6 +1965,14 @@ static void frame() {
     if (active == &game && justPressed(0, BTN_HOME)) {  // HOME always belongs to the system
         guarded([] { unload(game); });
         backToFirmware();
+        return;
+    }
+    if (pendingHome) {
+        pendingHome = false;
+        if (active == &game) {
+            guarded([] { unload(game); });
+            backToFirmware();
+        }
         return;
     }
     guarded([] {

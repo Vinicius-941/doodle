@@ -52,5 +52,20 @@ function run() { system_launch("other") }
         invalidIdRejected = std::string(error.what()).find("id de jogo inválido") != std::string::npos;
     }
     if (!invalidIdRejected) return 3;
+
+    bool isFirmware = true;
+    int dynamicLaunches = 0;
+    VM sharedVm;
+    registerSystemBindings(sharedVm, [&] {
+        return isFirmware ? ProgramContext::firmware() : ProgramContext::game("quadrado");
+    }, { [&](const std::string&) { ++dynamicLaunches; return true; }, [] {} });
+    auto dynamicObject = sharedVm.instantiate(compile(firmwareSource, "dynamic-request.doo", sharedVm, true));
+    sharedVm.call(*dynamicObject, "run");
+    if (dynamicLaunches != 1) return 4;
+    isFirmware = false;
+    bool dynamicDenied = false;
+    try { sharedVm.call(*dynamicObject, "run"); }
+    catch (const DooError& error) { dynamicDenied = std::string(error.what()).find("exclusiva do firmware") != std::string::npos; }
+    if (!dynamicDenied || dynamicLaunches != 1) return 5;
     return 0;
 }

@@ -15,9 +15,12 @@ struct SystemRequests {
     std::function<void()> returnHome;
 };
 
-inline void registerSystemBindings(VM& vm, ProgramContext context, SystemRequests requests) {
-    vm.addNative("system_launch", [context, requests](Instance&, std::vector<Value>& args) {
-        if (!context.isFirmware()) throw std::runtime_error("system_launch é exclusiva do firmware");
+using ProgramContextProvider = std::function<ProgramContext()>;
+
+inline void registerSystemBindings(VM& vm, ProgramContextProvider currentContext, SystemRequests requests) {
+    vm.addNative("system_launch", [currentContext, requests](Instance&, std::vector<Value>& args) {
+        if (!currentContext || !currentContext().isFirmware())
+            throw std::runtime_error("system_launch é exclusiva do firmware");
         if (args.empty() || !std::holds_alternative<std::string>(args[0]))
             throw std::runtime_error("system_launch espera o id do jogo");
         const auto id = std::get<std::string>(args[0]);
@@ -25,11 +28,16 @@ inline void registerSystemBindings(VM& vm, ProgramContext context, SystemRequest
         if (!requests.launchGame) return Value(false);
         return Value(requests.launchGame(id));
     });
-    vm.addNative("system_home", [context, requests](Instance&, std::vector<Value>&) {
-        if (!context.isFirmware()) throw std::runtime_error("system_home é exclusiva do firmware");
+    vm.addNative("system_home", [currentContext, requests](Instance&, std::vector<Value>&) {
+        if (!currentContext || !currentContext().isFirmware())
+            throw std::runtime_error("system_home é exclusiva do firmware");
         if (requests.returnHome) requests.returnHome();
         return Value();
     });
+}
+
+inline void registerSystemBindings(VM& vm, ProgramContext context, SystemRequests requests) {
+    registerSystemBindings(vm, [context] { return context; }, std::move(requests));
 }
 
 }  // namespace doodle
