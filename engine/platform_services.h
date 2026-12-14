@@ -54,10 +54,11 @@ public:
 };
 
 struct RenderCommand {
-    enum class Kind { Clear, Rectangle, Image, Text, Line } kind = Kind::Clear;
+    enum class Kind { Clear, Rectangle, Gradient, Image, Text, Line } kind = Kind::Clear;
     double x = 0, y = 0, width = 0, height = 0;
-    std::uint32_t color = 0;
+    std::uint32_t color = 0, secondColor = 0;
     double alpha = 1;
+    double secondAlpha = 1;
     std::string textOrAsset;
     double textSize = 0;
 };

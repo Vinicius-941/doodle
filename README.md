@@ -28,6 +28,14 @@ contadores de quadro e de orçamento, que F3 também mostra e esconde. Use
 `--debug` para iniciar a VM com depuração interativa no console (`continue`,
 `step`, `inspect` e breakpoints por arquivo/linha).
 
+Para executar o firmware/XMB e o jogo Quadrado sem janela, com adapters headless
+para os serviços físicos, compile `doodle-headless` e use:
+
+```powershell
+cmake --build build --config Release --target doodle-headless
+.\build\Release\doodle-headless.exe --root . --frames 190 --trace
+```
+
 O simulador abre o firmware: um menu no estilo XMB com três colunas — Configurações,
 Jogos e Loja — e quatro telas de aplicativo em tela cheia: a loja, as configurações
 (volume, tema, endereço da loja e controles), a ficha do jogo (**Y** na lista: capa,

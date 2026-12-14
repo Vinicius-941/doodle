@@ -3,6 +3,9 @@
 #include "compiler.h"
 #include "vm.h"
 #include "../engine/platform_bindings.h"
+#include "../engine/render_bindings.h"
+#include "../engine/audio_bindings.h"
+#include "../engine/system_bindings.h"
 
 #include <filesystem>
 #include <algorithm>
@@ -16,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <iostream>
 
 namespace fs = std::filesystem;
 using namespace std::string_literals;
@@ -39,11 +43,14 @@ struct FakeSaves final : doodle::platform::Saves {
     std::set<std::string> seen;
 };
 struct FakeDisplay final : doodle::platform::Display {
-    void present(const std::vector<doodle::platform::RenderCommand>& commands) override { lastCommandCount = commands.size(); }
-    std::size_t lastCommandCount = 0;
+    void present(const std::vector<doodle::platform::RenderCommand>& commands) override {
+        ++presentCalls; presentedCommands += commands.size();
+    }
+    std::size_t presentCalls = 0, presentedCommands = 0;
 };
 struct FakeAudio final : doodle::platform::Audio {
-    int submit(const doodle::platform::AudioEvent&) override { return 0; }
+    int submit(const doodle::platform::AudioEvent&) override { return events++; }
+    int events = 0;
 };
 struct FakeTime final : doodle::platform::Time {
     double monotonicSeconds() const override { return ticks / 60.0; }
@@ -143,9 +150,27 @@ static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files
             vm.components.try_emplace((*it)[1].str());
 }
 
-int main() {
+int main(int argc, char** argv) {
     try {
-        const fs::path root = fs::u8path(DOODLE_ROOT);
+        fs::path root = fs::u8path(DOODLE_ROOT);
+        int frames = 190;
+        bool trace = false;
+        for (int i = 1; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--help" || arg == "-h") {
+                std::cout << "doodle-headless [--root PATH] [--frames N] [--trace]\n"
+                             "Runs real firmware/XMB and Quadrado VM callbacks against deterministic fake platform services.\n";
+                return 0;
+            } else if (arg == "--trace") trace = true;
+            else if ((arg == "--root" || arg == "--frames") && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (arg == "--root") root = fs::u8path(value);
+                else {
+                    frames = std::stoi(value);
+                    if (frames < 0 || frames > 100000) throw std::invalid_argument("--frames must be in 0..100000");
+                }
+            } else throw std::invalid_argument("unknown or incomplete option: " + arg);
+        }
         auto firmwareFiles = sources(root / "firmware");
         auto gameFiles = sources(root / "games" / "quadrado");
         std::vector<SourceFile> prefabs;
@@ -162,8 +187,16 @@ int main() {
         FakeAudio firmwareAudio; FakeTime firmwareTime; FakeNetwork firmwareNetwork; FakeSignatures firmwareSignatures;
         auto firmwareServices = makeServices(firmwareResources, firmwareSaves, firmwareInput, firmwareDisplay,
                                              firmwareAudio, firmwareTime, firmwareNetwork, firmwareSignatures);
+        std::vector<doodle::platform::RenderCommand> firmwareCommands;
         registerHeadlessNatives(vm, firmwareBindings, &firmwareObjects);
         doodle::platform::registerRuntimeBindings(vm, doodle::ProgramContext::firmware(), firmwareServices);
+        doodle::platform::registerRenderBindings(vm, firmwareServices, firmwareCommands,
+            [](const std::string& text, double size) { return text.size() * size * 0.55; });
+        doodle::platform::registerAudioBindings(vm, firmwareServices);
+        int launchRequests = 0, homeRequests = 0;
+        doodle::registerSystemBindings(vm, doodle::ProgramContext::firmware(), {
+            [&](const std::string&) { ++launchRequests; return true; }, [&] { ++homeRequests; }
+        });
         auto firmware = compileAll(firmwareFiles, vm, true, prefabs);
         if (firmware.empty()) throw std::runtime_error("firmware compilou sem objetos");
         for (const auto& object : firmware) firmwareObjects[object->name] = object;
@@ -175,8 +208,13 @@ int main() {
         FakeAudio gameAudio; FakeTime gameTime; FakeNetwork gameNetwork; FakeSignatures gameSignatures;
         auto gameServices = makeServices(gameResources, gameSaves, gameInput, gameDisplay,
                                          gameAudio, gameTime, gameNetwork, gameSignatures);
+        std::vector<doodle::platform::RenderCommand> gameCommands;
         registerHeadlessNatives(gameVm, gameFiles);
         doodle::platform::registerRuntimeBindings(gameVm, doodle::ProgramContext::game("quadrado"), gameServices);
+        doodle::platform::registerRenderBindings(gameVm, gameServices, gameCommands,
+            [](const std::string& text, double size) { return text.size() * size * 0.55; });
+        doodle::platform::registerAudioBindings(gameVm, gameServices);
+        doodle::registerSystemBindings(gameVm, doodle::ProgramContext::game("quadrado"), {});
         auto game = compileAll(gameFiles, gameVm, false);
         if (game.empty()) throw std::runtime_error("quadrado compilou sem objetos");
 
@@ -191,32 +229,52 @@ int main() {
         firmwareScene.push_back(firmwareRoot);
         vm.call(*firmwareRoot, "create");
         bool menuStarted = false;
-        for (int i = 0; i < 190; ++i) {
+        for (int i = 0; i < frames; ++i) {
             vm.call(*firmwareRoot, "step");
             vm.call(*firmwareRoot, "draw");
             for (const auto& instance : firmwareScene)
                 if (instance->def->name == "Xmb") menuStarted = true;
         }
-        if (!menuStarted) throw std::runtime_error("boot nao criou o menu XMB real");
-        auto menu = *std::find_if(firmwareScene.begin(), firmwareScene.end(), [](const auto& instance) {
-            return instance->def->name == "Xmb";
-        });
-        vm.call(*menu, "step");
-        vm.call(*menu, "draw");
+        if (frames >= 175 && !menuStarted) throw std::runtime_error("boot nao criou o menu XMB real");
+        if (menuStarted) {
+            auto menu = *std::find_if(firmwareScene.begin(), firmwareScene.end(), [](const auto& instance) {
+                return instance->def->name == "Xmb";
+            });
+            vm.call(*menu, "step");
+            vm.call(*menu, "draw");
+        }
+        doodle::platform::presentRenderCommands(firmwareServices, firmwareCommands);
 
         std::vector<std::shared_ptr<Instance>> gameScene;
         gameVm.scene = &gameScene;
         auto gameRoot = gameVm.instantiate(findRoot(game, "Quadrado"));
         gameScene.push_back(gameRoot);
         gameVm.call(*gameRoot, "create");
-        gameVm.call(*gameRoot, "step");
-        gameVm.call(*gameRoot, "draw");
+        for (int i = 0; i < frames; ++i) {
+            gameVm.call(*gameRoot, "step");
+            gameVm.call(*gameRoot, "draw");
+        }
+        doodle::platform::presentRenderCommands(gameServices, gameCommands);
         if (!firmwareSaves.seen.count("firmware:sistema") || !gameSaves.seen.count("game:quadrado"))
             throw std::runtime_error("saves nao passaram pelos namespaces do binder de plataforma");
         if (firmwareTime.ticks == 0 || gameTime.ticks == 0 || gameInput.queries == 0)
             throw std::runtime_error("delta de tempo nao veio do adaptador de plataforma");
 
-        std::puts("ok real sources: firmware boot + XMB create/step/draw + quadrado create/step/draw (headless stubs)");
+        if (trace) {
+            std::cout << "trace firmware=Firmware frames=" << frames << " objects=" << firmwareScene.size()
+                      << " xmb=" << (menuStarted ? "started" : "not-started") << '\n'
+                      << "trace firmware_save_namespace=" << (firmwareSaves.seen.count("firmware:sistema") ? "used" : "unused")
+                      << " game_save_namespace=" << (gameSaves.seen.count("game:quadrado") ? "used" : "unused") << '\n'
+                      << "trace firmware_time_reads=" << firmwareTime.ticks << " game_frames=" << frames
+                      << " game_time_reads=" << gameTime.ticks
+                      << " input_queries=" << gameInput.queries << '\n'
+                      << "trace render_commands=" << firmwareDisplay.presentedCommands + gameDisplay.presentedCommands
+                      << " display_flushes=" << firmwareDisplay.presentCalls + gameDisplay.presentCalls
+                      << " audio_events=" << firmwareAudio.events + gameAudio.events
+                      << " launch_requests=" << launchRequests << " home_requests=" << homeRequests << '\n';
+        }
+        std::cout << "ok real sources: firmware boot + XMB " << (menuStarted ? "create/step/draw" : "pending")
+                  << " + quadrado create/step/draw (headless adapters)\n";
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "ERROR %s\n", e.what());

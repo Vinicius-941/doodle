@@ -17,3 +17,5 @@ jobs:
         run: cmake --build build --parallel
       - name: Run portable tests, including real firmware and game sources
         run: ctest --test-dir build --output-on-failure
+      - name: Run the no-window console host against real sources
+        run: ./build/doodle-headless --root . --frames 190 --trace

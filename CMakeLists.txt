@@ -81,6 +81,11 @@ target_link_libraries(real_source_host_test PRIVATE sdk)
 target_compile_definitions(real_source_host_test PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")
 add_test(NAME real_source_host_test COMMAND real_source_host_test)
 
+# User-runnable no-window host for exercising repository firmware and a real game.
+add_executable(doodle-headless tests/real_source_host_test.cpp)
+target_link_libraries(doodle-headless PRIVATE sdk)
+target_compile_definitions(doodle-headless PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")
+
 add_executable(text_api_test tests/text_api_test.cpp)
 target_link_libraries(text_api_test PRIVATE sdk)
 add_test(NAME text_api_test COMMAND text_api_test)
@@ -89,3 +94,18 @@ add_executable(platform_services_test tests/platform_services_test.cpp)
 target_link_libraries(platform_services_test PRIVATE sdk)
 target_include_directories(platform_services_test PRIVATE engine)
 add_test(NAME platform_services_test COMMAND platform_services_test)
+
+add_executable(system_bindings_test tests/system_bindings_test.cpp)
+target_link_libraries(system_bindings_test PRIVATE doo)
+target_include_directories(system_bindings_test PRIVATE engine)
+add_test(NAME system_bindings_test COMMAND system_bindings_test)
+
+add_executable(render_bindings_test tests/render_bindings_test.cpp)
+target_link_libraries(render_bindings_test PRIVATE sdk)
+target_include_directories(render_bindings_test PRIVATE engine)
+add_test(NAME render_bindings_test COMMAND render_bindings_test)
+
+add_executable(audio_bindings_test tests/audio_bindings_test.cpp)
+target_link_libraries(audio_bindings_test PRIVATE sdk)
+target_include_directories(audio_bindings_test PRIVATE engine)
+add_test(NAME audio_bindings_test COMMAND audio_bindings_test)
