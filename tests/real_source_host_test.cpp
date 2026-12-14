@@ -2,6 +2,7 @@
 // then execute real callbacks against explicit headless platform stubs.
 #include "compiler.h"
 #include "vm.h"
+#include "../engine/platform_bindings.h"
 
 #include <filesystem>
 #include <algorithm>
@@ -18,6 +19,51 @@
 
 namespace fs = std::filesystem;
 using namespace std::string_literals;
+
+struct FakeInput final : doodle::platform::Input {
+    void poll() override {}
+    bool held(Button button, unsigned) const override { ++queries; return button == BTN_RIGHT; }
+    bool justPressed(Button, unsigned) const override { return false; }
+    doodle::platform::GamepadAxes axes(unsigned) const override { return {}; }
+    void vibrate(unsigned, double, double) override {}
+    mutable int queries = 0;
+};
+struct FakeResources final : doodle::platform::Resources {
+    bool read(const std::string&, doodle::platform::Bytes&) override { return false; }
+    std::vector<doodle::platform::ResourceEntry> list(const std::string&) override { return {}; }
+};
+struct FakeSaves final : doodle::platform::Saves {
+    bool read(const std::string& ns, std::string&) override { seen.insert(ns); return false; }
+    bool write(const std::string& ns, const std::string&) override { seen.insert(ns); return true; }
+    bool erase(const std::string& ns) override { seen.insert(ns); return false; }
+    std::set<std::string> seen;
+};
+struct FakeDisplay final : doodle::platform::Display {
+    void present(const std::vector<doodle::platform::RenderCommand>& commands) override { lastCommandCount = commands.size(); }
+    std::size_t lastCommandCount = 0;
+};
+struct FakeAudio final : doodle::platform::Audio {
+    int submit(const doodle::platform::AudioEvent&) override { return 0; }
+};
+struct FakeTime final : doodle::platform::Time {
+    double monotonicSeconds() const override { return ticks / 60.0; }
+    double frameDeltaSeconds() const override { ++ticks; return 1.0 / 60.0; }
+    std::int64_t unixSeconds() const override { return 0; }
+    int utcOffsetMinutes() const override { return 0; }
+    std::string localDateTime() const override { return "2026-12-14 12:00"; }
+    bool configureCivilTime(int offset, bool, const std::string&) override { return offset >= -840 && offset <= 840; }
+    mutable int ticks = 0;
+};
+struct FakeNetwork final : doodle::platform::Network {
+    bool get(const std::string&, doodle::platform::Bytes&, std::string& error) override { error = "offline"; return false; }
+};
+struct FakeSignatures final : doodle::platform::SignatureVerifier {
+    bool verify(const doodle::platform::Bytes&, const doodle::platform::Bytes&, const doodle::platform::Bytes&) const override { return false; }
+};
+static doodle::platform::Services makeServices(FakeResources& r, FakeSaves& s, FakeInput& i, FakeDisplay& d,
+                                               FakeAudio& a, FakeTime& t, FakeNetwork& n, FakeSignatures& g) {
+    return {r, s, i, d, a, t, n, g};
+}
 
 #ifndef DOODLE_ROOT
 #define DOODLE_ROOT "."
@@ -52,11 +98,7 @@ static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files
         vm.constants[button] = Value(0.0);
 
     for (const auto& name : names) {
-        if (name == "button_check" || name == "button_check_pressed") {
-            vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(false); });
-        } else if (name == "delta_time" || name == "delta_time_real") {
-            vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(1.0 / 60.0); });
-        } else if (name == "instance_create" && objects) {
+        if (name == "instance_create" && objects) {
             vm.addNative(name, [&vm, objects](Instance&, std::vector<Value>& args) {
                 if (args.empty()) throw std::runtime_error("instance_create precisa do nome do objeto");
                 auto found = objects->find(toString(args[0]));
@@ -66,10 +108,6 @@ static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files
                 vm.scene->push_back(instance);
                 vm.call(*instance, "create");
                 return Value(Ref{instance});
-            });
-        } else if (name == "save_get") {
-            vm.addNative(name, [](Instance&, std::vector<Value>& args) {
-                return args.size() > 1 ? args[1] : Value(0.0);
             });
         } else if (name == "array_length") {
             vm.addNative(name, [](Instance&, std::vector<Value>& args) {
@@ -120,7 +158,12 @@ int main() {
 
         VM vm;
         auto firmwareObjects = std::map<std::string, std::shared_ptr<ObjectDef>>{};
+        FakeResources firmwareResources; FakeSaves firmwareSaves; FakeInput firmwareInput; FakeDisplay firmwareDisplay;
+        FakeAudio firmwareAudio; FakeTime firmwareTime; FakeNetwork firmwareNetwork; FakeSignatures firmwareSignatures;
+        auto firmwareServices = makeServices(firmwareResources, firmwareSaves, firmwareInput, firmwareDisplay,
+                                             firmwareAudio, firmwareTime, firmwareNetwork, firmwareSignatures);
         registerHeadlessNatives(vm, firmwareBindings, &firmwareObjects);
+        doodle::platform::registerRuntimeBindings(vm, doodle::ProgramContext::firmware(), firmwareServices);
         auto firmware = compileAll(firmwareFiles, vm, true, prefabs);
         if (firmware.empty()) throw std::runtime_error("firmware compilou sem objetos");
         for (const auto& object : firmware) firmwareObjects[object->name] = object;
@@ -128,7 +171,12 @@ int main() {
 
         // Each game gets its own native table, just as separate programs do in the host.
         VM gameVm;
+        FakeResources gameResources; FakeSaves gameSaves; FakeInput gameInput; FakeDisplay gameDisplay;
+        FakeAudio gameAudio; FakeTime gameTime; FakeNetwork gameNetwork; FakeSignatures gameSignatures;
+        auto gameServices = makeServices(gameResources, gameSaves, gameInput, gameDisplay,
+                                         gameAudio, gameTime, gameNetwork, gameSignatures);
         registerHeadlessNatives(gameVm, gameFiles);
+        doodle::platform::registerRuntimeBindings(gameVm, doodle::ProgramContext::game("quadrado"), gameServices);
         auto game = compileAll(gameFiles, gameVm, false);
         if (game.empty()) throw std::runtime_error("quadrado compilou sem objetos");
 
@@ -163,6 +211,10 @@ int main() {
         gameVm.call(*gameRoot, "create");
         gameVm.call(*gameRoot, "step");
         gameVm.call(*gameRoot, "draw");
+        if (!firmwareSaves.seen.count("firmware:sistema") || !gameSaves.seen.count("game:quadrado"))
+            throw std::runtime_error("saves nao passaram pelos namespaces do binder de plataforma");
+        if (firmwareTime.ticks == 0 || gameTime.ticks == 0 || gameInput.queries == 0)
+            throw std::runtime_error("delta de tempo nao veio do adaptador de plataforma");
 
         std::puts("ok real sources: firmware boot + XMB create/step/draw + quadrado create/step/draw (headless stubs)");
         return 0;
