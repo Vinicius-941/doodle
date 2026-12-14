@@ -23,7 +23,7 @@ function create() {
     canvas.active = false
     sVolume = canvas.slider("Volume", 20, 34, 280, 0, 100, save_get("volume", 80))
     bTema = canvas.button("Tema", 20, 60, 280, 18)
-    cLoja = canvas.field("Loja", 20, 86, 280, save_get("loja", "http://localhost:8080"))
+    cLoja = canvas.field("Loja", 20, 86, 280, save_get("loja", store_default_url()))
     cLoja.max = 240
     urlSalva = cLoja.value
     bRelogio = canvas.button("Relógio", 20, 112, 88, 18)

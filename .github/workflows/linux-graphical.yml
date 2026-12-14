@@ -1,0 +1,25 @@
+name: Linux graphical host
+
+on:
+  push:
+    branches: [main, codex/doodle-platform-separation-20261212]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  sdl-opengl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2 and Mesa dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libgl1-mesa-dev xvfb
+      - name: Prepare a disposable local catalog package
+        run: python3 scripts/make_linux_smoke_catalog.py build-linux/local-catalog
+      - name: Configure Linux graphical host
+        run: cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_LINUX_HOST=ON
+      - name: Build VM, SDK, headless and graphical hosts
+        run: cmake --build build-linux --parallel
+      - name: Run portable tests
+        run: ctest --test-dir build-linux --output-on-failure
+      - name: Boot three games and install a local package in Xvfb
+        run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 ./build-linux/doodle-linux --root . --catalog build-linux/local-catalog --smoke

@@ -55,13 +55,67 @@ inline void registerBasicAudioBindings(VM& vm, Audio& audio) {
     });
 }
 
-inline void registerAudioBindings(VM& vm, Services& services) {
-    registerBasicAudioBindings(vm, services.audio);
-    auto sourceVoices = std::make_shared<std::unordered_map<const Instance*, std::vector<int>>>();
+class AudioSourceTracker {
+public:
+    explicit AudioSourceTracker(Audio& audio) : audio(audio) {}
 
+    int play(Instance& self, const std::string& asset, double volume, bool loop, Vec3 position, double range) {
+        AudioEvent event;
+        event.kind = AudioEvent::Kind::Asset;
+        event.asset = asset; event.value = volume; event.loop = loop;
+        event.x = position.x; event.y = position.y; event.z = position.z;
+        event.range = std::max(0.001, range);
+        const int id = audio.submit(event);
+        if (id > 0) sources[&self].voices.push_back(id);
+        if (auto found = sources.find(&self); found != sources.end()) found->second.owner = self.weak_from_this();
+        return id;
+    }
+
+    void stop(Instance& self) {
+        auto found = sources.find(&self);
+        if (found == sources.end()) return;
+        for (int id : found->second.voices) stopVoice(id);
+        sources.erase(found);
+    }
+
+    // Call after each VM frame; this keeps moving emitters live and stops voices
+    // once the scene drops the destroyed instance.
+    void update() {
+        for (auto it = sources.begin(); it != sources.end();) {
+            auto owner = it->second.owner.lock();
+            if (!owner || !owner->alive) {
+                for (int id : it->second.voices) stopVoice(id);
+                it = sources.erase(it);
+                continue;
+            }
+            Value* positionValue = owner->field("position");
+            Value* volumeValue = owner->field("volume");
+            Value* rangeValue = owner->field("range");
+            const auto* position = positionValue ? std::get_if<Vec3>(positionValue) : nullptr;
+            const auto* volume = volumeValue ? std::get_if<double>(volumeValue) : nullptr;
+            const auto* range = rangeValue ? std::get_if<double>(rangeValue) : nullptr;
+            if (position && volume && range) for (int id : it->second.voices) {
+                AudioEvent event;
+                event.kind = AudioEvent::Kind::SpatialUpdate; event.voiceId = id;
+                event.value = *volume; event.range = std::max(0.001, *range);
+                event.x = position->x; event.y = position->y; event.z = position->z;
+                audio.submit(event);
+            }
+            ++it;
+        }
+    }
+
+private:
+    struct Source { std::weak_ptr<Instance> owner; std::vector<int> voices; };
+    void stopVoice(int id) { AudioEvent event; event.kind = AudioEvent::Kind::Stop; event.voiceId = id; event.value = id; audio.submit(event); }
+    Audio& audio;
+    std::unordered_map<const Instance*, Source> sources;
+};
+
+inline void registerAudioSourceBindings(VM& vm, std::shared_ptr<AudioSourceTracker> tracker) {
     vm.components["AudioSource"] = {{"position", Value(Vec3{})}, {"sound", Value(std::string())},
                                     {"volume", Value(1.0)}, {"loop", Value(false)}, {"range", Value(20.0)}};
-    vm.addNative("audio_source_play", [&, sourceVoices](Instance& self, std::vector<Value>&) {
+    vm.addNative("audio_source_play", [tracker](Instance& self, std::vector<Value>&) {
         if (std::find(self.def->uses.begin(), self.def->uses.end(), "AudioSource") == self.def->uses.end())
             throw std::runtime_error("audio_source_play precisa de `use AudioSource` no objeto");
         auto field = [&](const char* key) -> Value& {
@@ -69,37 +123,23 @@ inline void registerAudioBindings(VM& vm, Services& services) {
             if (!value) throw std::runtime_error(std::string("AudioSource sem campo '") + key + "'");
             return *value;
         };
-        if (!std::holds_alternative<std::string>(field("sound")))
-            throw std::runtime_error("AudioSource.sound precisa ser texto");
+        const auto* asset = std::get_if<std::string>(&field("sound"));
         const auto* position = std::get_if<Vec3>(&field("position"));
-        if (!position) throw std::runtime_error("AudioSource.position precisa ser Vec3");
         const auto* volume = std::get_if<double>(&field("volume"));
         const auto* range = std::get_if<double>(&field("range"));
-        if (!volume || !range) throw std::runtime_error("AudioSource.volume/range precisam ser números");
+        if (!asset || !position || !volume || !range) throw std::runtime_error("AudioSource possui campos inválidos");
+        const bool loop = std::holds_alternative<bool>(field("loop")) && std::get<bool>(field("loop"));
+        return Value(double(tracker->play(self, *asset, *volume, loop, *position, *range)));
+    });
+    vm.addNative("audio_source_stop", [tracker](Instance& self, std::vector<Value>&) {
+        tracker->stop(self); return Value();
+    });
+}
 
-        AudioEvent event;
-        event.kind = AudioEvent::Kind::Asset;
-        event.asset = std::get<std::string>(field("sound"));
-        event.value = *volume;
-        event.loop = std::holds_alternative<bool>(field("loop")) && std::get<bool>(field("loop"));
-        event.x = position->x; event.y = position->y; event.z = position->z;
-        event.range = std::max(0.001, *range);
-        const int id = services.audio.submit(event);
-        (*sourceVoices)[&self].push_back(id);
-        return Value(double(id));
-    });
-    vm.addNative("audio_source_stop", [&, sourceVoices](Instance& self, std::vector<Value>&) {
-        auto found = sourceVoices->find(&self);
-        if (found == sourceVoices->end()) return Value();
-        for (int id : found->second) {
-            AudioEvent event;
-            event.kind = AudioEvent::Kind::Stop;
-            event.value = double(id);
-            services.audio.submit(event);
-        }
-        sourceVoices->erase(found);
-        return Value();
-    });
+inline void registerAudioBindings(VM& vm, Services& services) {
+    registerBasicAudioBindings(vm, services.audio);
+    auto tracker = std::make_shared<AudioSourceTracker>(services.audio);
+    registerAudioSourceBindings(vm, tracker);
 }
 
 }  // namespace doodle::platform

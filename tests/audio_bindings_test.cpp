@@ -18,7 +18,9 @@ int main() {
     R resources; S saves; I input; D display; A audio; T time; N network; V signatures;
     Services services{resources, saves, input, display, audio, time, network, signatures};
     VM vm;
-    registerAudioBindings(vm, services);
+    registerBasicAudioBindings(vm, audio);
+    auto tracker = std::make_shared<AudioSourceTracker>(audio);
+    registerAudioSourceBindings(vm, tracker);
     const std::string source = R"(
 object SoundProbe
 use AudioSource
@@ -45,8 +47,36 @@ function stop() {
     if (audio.events[1].asset != "sfx.wav" || audio.events[1].value != 0.5 || audio.events[1].loop) return 3;
     if (audio.events[2].asset != "music.wav" || !audio.events[2].loop) return 4;
     if (audio.events[3].kind != AudioEvent::Kind::MasterVolume || audio.events[3].value != 0.7) return 5;
-    if (audio.events[4].asset != "world.wav" || audio.events[4].x != 2 || audio.events[4].y != 3 || audio.events[4].z != 4 || audio.events[4].range != 20) return 6;
+    if (audio.events[4].kind != AudioEvent::Kind::Asset || audio.events[4].asset != "world.wav" ||
+        audio.events[4].value != 1.0 || audio.events[4].loop || audio.events[4].x != 2 ||
+        audio.events[4].y != 3 || audio.events[4].z != 4 || audio.events[4].range != 20) return 6;
+
+    tracker->update();
+    if (audio.events.size() != 6 || audio.events[5].kind != AudioEvent::Kind::SpatialUpdate ||
+        audio.events[5].voiceId != 5 || audio.events[5].x != 2 || audio.events[5].y != 3 ||
+        audio.events[5].z != 4 || audio.events[5].value != 1.0 || audio.events[5].range != 20) return 7;
+    *instance->field("position") = Value(Vec3{-7, 1, 9});
+    *instance->field("volume") = Value(0.25);
+    *instance->field("range") = Value(12.0);
+    tracker->update();
+    if (audio.events.size() != 7 || audio.events[6].kind != AudioEvent::Kind::SpatialUpdate ||
+        audio.events[6].voiceId != 5 || audio.events[6].x != -7 || audio.events[6].y != 1 ||
+        audio.events[6].z != 9 || audio.events[6].value != 0.25 || audio.events[6].range != 12) return 8;
+
     vm.call(*instance, "stop");
-    if (audio.events.size() != 7 || audio.events[5].kind != AudioEvent::Kind::Stop || audio.events[5].value != 5 || audio.events[6].value != 2) return 7;
+    if (audio.events.size() != 9 || audio.events[7].kind != AudioEvent::Kind::Stop ||
+        audio.events[7].voiceId != 5 || audio.events[7].value != 5 ||
+        audio.events[8].kind != AudioEvent::Kind::Stop || audio.events[8].value != 2) return 9;
+
+    // Destroying a still-playing source emits a stop even without an explicit
+    // audio_source_stop call. This mirrors object destruction in game scenes.
+    vm.call(*instance, "run");
+    if (audio.events.size() != 14 || audio.events[13].kind != AudioEvent::Kind::Asset) return 10;
+    if (audio.events[13].asset != "world.wav") return 10;
+    const int destroyedVoice = static_cast<int>(audio.events.size()); // fake adapter assigns event count as voice id
+    instance->alive = false;
+    tracker->update();
+    if (audio.events.size() != 15 || audio.events[14].kind != AudioEvent::Kind::Stop ||
+        audio.events[14].voiceId != destroyedVoice) return 11;
     return 0;
 }

@@ -1,0 +1,4 @@
+object UnprivilegedProbe
+function create() {
+    system_launch("quadrado")
+}

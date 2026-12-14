@@ -25,7 +25,7 @@
 namespace fs = std::filesystem;
 using namespace std::string_literals;
 
-struct FakeInput final : doodle::platform::Input {
+struct FakeInput : doodle::platform::Input {
     void poll() override {}
     bool held(Button button, unsigned) const override { ++queries; return button == BTN_RIGHT; }
     bool justPressed(Button button, unsigned) const override { return frame == pressFrame && button == pressButton; }
@@ -38,17 +38,22 @@ struct FakeInput final : doodle::platform::Input {
     void pressAt(int at, Button button) { pressFrame = at; pressButton = button; }
 };
 struct MountedResources final : doodle::platform::Resources {
-    MountedResources(const fs::path& root, std::function<doodle::ProgramContext()> provider)
-        : firmware(root), game(root / "games" / "quadrado"), context(std::move(provider)) {}
+    MountedResources(const fs::path& root, std::function<doodle::ProgramContext()> provider,
+                     const std::string& gameId = "quadrado")
+        : firmware(root), gameRoot(root / "games"), gameId(gameId), context(std::move(provider)) {}
     bool read(const std::string& path, doodle::platform::Bytes& bytes) override {
-        const bool ok = (context().isFirmware() ? firmware : game).read(path, bytes);
+        const bool ok = context().isFirmware() ? firmware.read(path, bytes)
+            : doodle::platform::DirectoryResources(gameRoot / context().id()).read(path, bytes);
         if (ok) ++reads;
         return ok;
     }
     std::vector<doodle::platform::ResourceEntry> list(const std::string& path) override {
-        return (context().isFirmware() ? firmware : game).list(path);
+        return context().isFirmware() ? firmware.list(path)
+            : doodle::platform::DirectoryResources(gameRoot / context().id()).list(path);
     }
-    doodle::platform::DirectoryResources firmware, game;
+    doodle::platform::DirectoryResources firmware;
+    fs::path gameRoot;
+    std::string gameId;
     std::function<doodle::ProgramContext()> context;
     int reads = 0;
 };
@@ -177,6 +182,7 @@ static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files
             vm.components.try_emplace((*it)[1].str());
 }
 
+#ifndef DOODLE_REAL_SOURCE_LIBRARY
 int main(int argc, char** argv) {
     try {
         fs::path root = fs::u8path(DOODLE_ROOT);
@@ -332,3 +338,4 @@ int main(int argc, char** argv) {
         return 1;
     }
 }
+#endif

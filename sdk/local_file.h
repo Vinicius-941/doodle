@@ -65,6 +65,25 @@ inline std::filesystem::path pathFromUri(const std::string& uri) {
     return path;
 }
 
+inline std::string uriFromPath(const std::filesystem::path& path) {
+    if (path.empty() || !path.is_absolute()) throw std::runtime_error("caminho file precisa ser absoluto");
+    const std::string value = path.lexically_normal().generic_u8string();
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string uri = "file://";
+    if (value.empty() || value.front() != '/') uri += '/';
+    for (unsigned char c : value) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '/' || c == ':' || c == '-' || c == '_' || c == '.' || c == '~') {
+            uri += static_cast<char>(c);
+        } else {
+            uri += '%';
+            uri += hex[c >> 4];
+            uri += hex[c & 15];
+        }
+    }
+    return uri;
+}
+
 inline std::optional<std::string> get(const std::string& uri, size_t maxBytes) {
     if (!isFileUri(uri)) return std::nullopt;
     const auto path = pathFromUri(uri);

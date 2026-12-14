@@ -7,15 +7,11 @@
 
 namespace fs = std::filesystem;
 
-static std::string fileUri(const fs::path& path) {
-    std::string uri = "file://";
-    std::string value = path.generic_u8string();
-    if (!value.empty() && value.front() != '/') uri += "/";
-    for (char c : value) uri += c == ' ' ? "%20" : std::string(1, c);
-    return uri;
-}
-
 int main() {
+    bool relativeRejected = false;
+    try { (void)doodle::local_file::uriFromPath(fs::path("relative/catalogo")); }
+    catch (const std::runtime_error&) { relativeRejected = true; }
+    if (!relativeRejected) return 10;
     if (doodle::local_file::decodePath("file:///tmp/catalogo%20local.txt") != "/tmp/catalogo local.txt") return 5;
     if (doodle::local_file::decodePath("file://localhost/tmp/catalogo.txt") != "/tmp/catalogo.txt") return 6;
 #ifdef _WIN32
@@ -39,7 +35,8 @@ int main() {
     const auto file = folder / "catalogo.txt";
     { std::ofstream out(file, std::ios::binary); out << "jogo\tquadrado\n"; }
 
-    const std::string uri = fileUri(file);
+    const std::string uri = doodle::local_file::uriFromPath(file);
+    if (doodle::local_file::pathFromUri(uri).lexically_normal() != file.lexically_normal()) return 11;
     const auto data = doodle::local_file::get(uri, 128);
     if (!data || *data != "jogo\tquadrado\n") return 1;
     if (doodle::local_file::get("https://example.invalid/catalogo.txt", 128)) return 2;
@@ -50,7 +47,7 @@ int main() {
     if (!limited) return 3;
 
     bool rejected = false;
-    try { (void)doodle::local_file::get(fileUri(folder / "missing.txt"), 128); }
+    try { (void)doodle::local_file::get(doodle::local_file::uriFromPath(folder / "missing.txt"), 128); }
     catch (const std::runtime_error&) { rejected = true; }
     fs::remove_all(folder, ec);
     if (!rejected) return 4;

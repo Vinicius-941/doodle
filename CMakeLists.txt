@@ -18,6 +18,11 @@ add_library(sdk STATIC sdk/physics.cpp sdk/obj.cpp sdk/wav.cpp sdk/save.cpp sdk/
 target_include_directories(sdk PUBLIC sdk)
 target_link_libraries(sdk PUBLIC doo)
 
+# Cross-platform offline compiler/check tool; no simulator or network dependencies.
+add_executable(doo-tool tools/doo_tool.cpp)
+target_link_libraries(doo-tool PRIVATE sdk)
+target_compile_definitions(doo-tool PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")
+
 if(WIN32)
   # Windows simulator adapter. The shared VM, SDK, engine contracts and tests below
   # remain buildable without this target or its platform libraries.
@@ -28,6 +33,12 @@ if(WIN32)
 endif()
 
 enable_testing()
+add_test(NAME doo_tool_check COMMAND doo-tool --check "${CMAKE_SOURCE_DIR}")
+add_test(NAME doo_tool_build COMMAND doo-tool --build "${CMAKE_SOURCE_DIR}/games/quadrado" "${CMAKE_BINARY_DIR}/cli-test/quadrado.doobc" "${CMAKE_SOURCE_DIR}")
+add_test(NAME doo_tool_reject_unknown COMMAND doo-tool --build "${CMAKE_SOURCE_DIR}/tests/fixtures/unknown-native" "${CMAKE_BINARY_DIR}/cli-test/invalid.doobc" "${CMAKE_SOURCE_DIR}")
+set_tests_properties(doo_tool_reject_unknown PROPERTIES WILL_FAIL TRUE)
+add_test(NAME doo_tool_reject_privileged COMMAND doo-tool --build "${CMAKE_SOURCE_DIR}/tests/fixtures/forbidden-system" "${CMAKE_BINARY_DIR}/cli-test/forbidden.doobc" "${CMAKE_SOURCE_DIR}")
+set_tests_properties(doo_tool_reject_privileged PROPERTIES WILL_FAIL TRUE)
 add_executable(doo_test tests/doo_test.cpp)
 target_link_libraries(doo_test PRIVATE sdk)
 target_compile_definitions(doo_test PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")  # tests the SDK prefabs too
@@ -127,3 +138,17 @@ endif()
 add_executable(local_catalog_test tests/local_catalog_test.cpp)
 target_link_libraries(local_catalog_test PRIVATE doodle_catalog)
 add_test(NAME local_catalog_test COMMAND local_catalog_test)
+
+if(UNIX AND NOT APPLE)
+  option(DOODLE_BUILD_LINUX_HOST "Build the SDL2/OpenGL graphical Linux host" ON)
+  if(DOODLE_BUILD_LINUX_HOST)
+    find_package(SDL2 REQUIRED)
+    find_package(SDL2_image REQUIRED)
+    find_package(SDL2_ttf REQUIRED)
+    find_package(OpenGL REQUIRED)
+    add_executable(doodle-linux simulator/linux_main.cpp simulator/linux_render3d.cpp simulator/linux_audio.cpp simulator/linux_time.cpp)
+    target_link_libraries(doodle-linux PRIVATE sdk doodle_catalog SDL2::SDL2 SDL2_image::SDL2_image SDL2_ttf::SDL2_ttf OpenGL::GL)
+    target_include_directories(doodle-linux PRIVATE engine simulator)
+    target_compile_definitions(doodle-linux PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")
+  endif()
+endif()

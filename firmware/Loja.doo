@@ -23,7 +23,7 @@ function create() {
     busca.placeholder = "tudo"
     lista = canvas.list(6, 36, 150, 112, [])
     acao = canvas.button("Instalar", 166, 144, 144, 16)
-    store_set_url(save_get("loja", "http://localhost:8080"))
+    store_set_url(save_get("loja", store_default_url()))
 }
 
 function abrir() {

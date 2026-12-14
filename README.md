@@ -36,6 +36,10 @@ cmake --build build --config Release --target doodle-headless
 .\build\Release\doodle-headless.exe --root . --frames 240 --trace
 ```
 
+O SDK offline e multiplataforma também inclui `doo-tool`: `doo-tool --check .` compila o firmware e os
+jogos; `doo-tool --build games/quadrado games/quadrado/jogo.doobc .` gera e valida bytecode distribuível.
+Esse CLI não abre janela, não usa rede e rejeita natives desconhecidas ou privilegiadas em jogos.
+
 O simulador abre o firmware: um menu no estilo XMB com três colunas — Configurações,
 Jogos e Loja — e quatro telas de aplicativo em tela cheia: a loja, as configurações
 (volume, tema, endereço da loja e controles), a ficha do jogo (**Y** na lista: capa,
@@ -83,9 +87,10 @@ No console, a terceira coluna do menu lista o catálogo: **A** instala (ou abre,
 
 Para instalar sem rede a partir de uma pasta de catálogo já publicada, use
 `scripts/catalogo-local.ps1 -Catalogo <pasta> -Listar` e depois
-`scripts/catalogo-local.ps1 -Catalogo <pasta> -Instalar <id>`. O empacotador inclui esse auxiliar na
-pasta entregue; a instalação local não substitui jogos que já existem. A Loja visual também aceita uma
-URI `file:///C:/caminho/catalogo` no campo Loja das Configurações para navegar no catálogo local.
+`scripts/catalogo-local.ps1 -Catalogo <pasta> -Instalar <id>`. O empacotador inclui esse auxiliar e o
+catálogo gratuito disponível na pasta entregue; o firmware o usa antes do endereço HTTP salvo. A
+instalação local não substitui jogos que já existem. A Loja visual também aceita uma URI
+`file:///C:/caminho/catalogo` no campo Loja das Configurações para navegar em outro catálogo local.
 
 ## Controles
 
@@ -107,6 +112,20 @@ ctest --test-dir build -C Release --output-on-failure
 O primeiro comando compila o firmware e todos os jogos sem abrir janela.
 O segundo executa os testes automatizados. Builds e saves locais ficam fora
 do controle de versão.
+
+## Host gráfico Linux
+
+Com SDL2, SDL2_image, SDL2_ttf e OpenGL instalados, compile e abra o mesmo
+firmware e os jogos numa janela SDL/OpenGL:
+
+```sh
+cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_LINUX_HOST=ON
+cmake --build build-linux --parallel
+./build-linux/doodle-linux --root .
+```
+
+O smoke gráfico executado na CI usa Xvfb/Mesa, visita Quadrado, DooCraft e
+test-3d, testa o retorno ao firmware e instala/abre um pacote local de teste.
 
 Veja o [manual da linguagem Doo e do SDK](docs/manual.md) para as APIs,
 exemplos de uso e limitações atuais.

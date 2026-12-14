@@ -72,7 +72,8 @@ public:
 };
 
 struct AudioEvent {
-    enum class Kind { Tone, Asset, Stop, MasterVolume } kind = Kind::Tone;
+    enum class Kind { Tone, Asset, Stop, MasterVolume, SpatialUpdate } kind = Kind::Tone;
+    int voiceId = 0;
     std::string asset;
     double value = 0;
     double durationSeconds = 0;

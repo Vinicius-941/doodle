@@ -23,6 +23,9 @@ New-Item -ItemType Directory (Join-Path $destino "scripts") -Force | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "catalogo-local.ps1") (Join-Path $destino "scripts\catalogo-local.ps1")
 if (Test-Path (Join-Path $raiz "loja.pub")) { Copy-Item (Join-Path $raiz "loja.pub") $destino }
 Copy-Item (Join-Path $raiz "firmware") (Join-Path $destino "firmware") -Recurse
+if (Test-Path (Join-Path $raiz "store-backend\loja\catalogo.txt")) {
+    Copy-Item (Join-Path $raiz "store-backend\loja") (Join-Path $destino "catalogo") -Recurse
+}
 New-Item -ItemType Directory (Join-Path $destino "sdk") -Force | Out-Null
 Copy-Item (Join-Path $raiz "sdk\prefabs") (Join-Path $destino "sdk\prefabs") -Recurse
 New-Item -ItemType Directory (Join-Path $destino "games") -Force | Out-Null
@@ -62,7 +65,7 @@ Para fechar o console, use "Desligar o console", na coluna Configuracoes.
 
 A tela do console tem 320 x 180 pixels. Cada jogo pode escolher seu ritmo com o campo fps: em info.txt; não há teto global de quadros por segundo.
 Os jogos ficam em games\, um por pasta; os saves, em saves\.
-A loja procura o endereco gravado em saves\sistema.sav (padrao http://localhost:8080; tambem aceita file:///C:/... para catalogo local).
+A loja usa primeiro o catálogo local empacotado em catalogo\; se não existir, usa o endereço gravado em saves\sistema.sav (fallback http://localhost:8080). Configurações aceita file:///C:/... para trocar o catálogo.
 
 Para instalar um catalogo gratuito sem internet, copie o catalogo e suas pastas para esta pasta e rode:
   powershell -ExecutionPolicy Bypass -File scripts\catalogo-local.ps1 -Catalogo .\catalogo -Listar

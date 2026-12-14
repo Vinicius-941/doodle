@@ -655,6 +655,7 @@ struct Voice {
     IXAudio2SourceVoice* v;
     std::shared_ptr<Wav> tone;      // samples of a generated tone
     std::weak_ptr<Instance> source; // AudioSource: follows this instance
+    Vec3 position{};               // updated by portable AudioSource events
     double volume = 1, range = 0;   // range > 0 = positional (fades out with distance to the camera)
     bool loop = false;              // música: nunca é a voz sacrificada quando o console está cheio
 };
@@ -742,12 +743,9 @@ static void updateAudio() {
         vc.v->GetState(&st, XAUDIO2_VOICE_NOSAMPLESPLAYED);
         if (st.BuffersQueued == 0) return true;
         if (vc.range <= 0) return false;
-        auto inst = vc.source.lock();
-        Value* p = inst && inst->alive ? inst->field("position") : nullptr;
-        if (!p || !std::holds_alternative<Vec3>(*p)) return true;  // the source is gone
-        Vec3 d = std::get<Vec3>(*p) - cam.pos;
-        Value* vol = inst->field("volume");  // read live, so the game can change it while playing
-        if (vol && std::holds_alternative<double>(*vol)) vc.volume = std::get<double>(*vol);
+        // AudioSourceTracker supplies the live emitter transform and gain once
+        // per VM frame. Keep camera-relative attenuation and stereo pan here.
+        Vec3 d = vc.position - cam.pos;
         vc.v->SetVolume(float(vc.volume * std::max(0.0, 1 - std::sqrt(d.dot(d)) / vc.range)));
         pan(vc, d);
         return false;
@@ -977,6 +975,18 @@ static std::atomic<bool> midiaNova{false};  // instalou algo: o que faltava em d
 static std::optional<fs::path> localCatalogRoot() {
     if (!doodle::local_file::isFileUri(storeUrl)) return std::nullopt;
     return doodle::local_file::pathFromUri(storeUrl);
+}
+
+static std::string storeDefaultUrl() {
+    std::error_code ec;
+    const fs::path packagedCatalog = root / "catalogo";
+    if (fs::is_regular_file(packagedCatalog / "catalogo.txt", ec))
+        return doodle::local_file::uriFromPath(packagedCatalog);
+    ec.clear();
+    const fs::path developmentCatalog = root / "store-backend" / "loja";
+    if (fs::is_regular_file(developmentCatalog / "catalogo.txt", ec))
+        return doodle::local_file::uriFromPath(developmentCatalog);
+    return "http://localhost:8080";
 }
 
 // Nomes que viram caminho em disco ou pedaço de URL: só o que não escapa da pasta do jogo.
@@ -1371,8 +1381,16 @@ public:
             return voice->id;
         }
         if (event.kind == Kind::Asset) {
-            Voice* voice = playWav(sound(event.asset), event.value, event.loop);
-            return voice ? voice->id : 0;
+            // Positional voices start muted until the tracker has submitted
+            // their first live transform and the camera-relative gain is set.
+            Voice* voice = playWav(sound(event.asset), event.range > 0 ? 0.0 : event.value, event.loop);
+            if (!voice) return 0;
+            if (event.range > 0) {
+                voice->range = event.range;
+                voice->position = {event.x, event.y, event.z};
+                voice->volume = event.value;
+            }
+            return voice->id;
         }
         if (event.kind == Kind::Stop) {
             const int id = static_cast<int>(event.value);
@@ -1383,10 +1401,20 @@ public:
             if (master) master->SetVolume(static_cast<float>(std::clamp(event.value, 0.0, 1.0)));
             return 0;
         }
+        if (event.kind == Kind::SpatialUpdate) {
+            auto found = std::find_if(voices.begin(), voices.end(), [&](const Voice& voice) { return voice.id == event.voiceId; });
+            if (found != voices.end()) {
+                found->position = {event.x, event.y, event.z};
+                found->range = std::max(0.001, event.range);
+                found->volume = std::max(0.0, event.value);
+            }
+            return 0;
+        }
         return 0;
     }
 };
 static SimulatorAudioAdapter simulatorAudioAdapter;
+static std::shared_ptr<doodle::platform::AudioSourceTracker> simulatorAudioSourceTracker;
 
 static GLuint texture(const fs::path& p) {  // like image(), but a missing texture is an error
     GLuint t = image(p).tex;
@@ -1641,6 +1669,8 @@ static void registerSdk() {
         [](const doodle::platform::RenderCommand& command) { simulatorRenderAdapter.submit(command); },
         [](const std::string& value, double size) { return textWidth(value, size); });
     doodle::platform::registerBasicAudioBindings(vm, simulatorAudioAdapter);
+    simulatorAudioSourceTracker = std::make_shared<doodle::platform::AudioSourceTracker>(simulatorAudioAdapter);
+    doodle::platform::registerAudioSourceBindings(vm, simulatorAudioSourceTracker);
 
     // ponytail: perspective only; add an orthographic variant when a game needs it
     vm.addNative("camera_set", [](Instance&, Args& a) {  // (position, target, fov = 60)
@@ -1839,29 +1869,6 @@ static void registerSdk() {
         return Value(XInputGetState(player(a, 0), &xs) == ERROR_SUCCESS);
     });
 
-    // use AudioSource: the object's `sound` plays at its `position` and fades out at `range` from the camera
-    vm.components["AudioSource"] = {{"position", Value(Vec3{})}, {"sound", Value(std::string())}, {"volume", Value(1.0)},
-                                    {"loop", Value(false)}, {"range", Value(20.0)}};
-    vm.addNative("audio_source_play", [](Instance& self, Args&) {
-        auto& uses = self.def->uses;
-        if (std::find(uses.begin(), uses.end(), "AudioSource") == uses.end())
-            throw std::runtime_error("audio.source_play() precisa de `use AudioSource` no objeto");
-        auto num = [&](const char* f) {
-            if (auto d = std::get_if<double>(self.field(f))) return *d;
-            throw std::runtime_error(std::string("'") + f + "' precisa ser um número");
-        };
-        Voice* v = playWav(sound(toString(*self.field("sound"))), 0, truthy(*self.field("loop")));  // volume set by updateAudio
-        if (!v) return Value(0.0);
-        v->source = self.weak_from_this();
-        v->volume = num("volume");
-        v->range = std::max(0.001, num("range"));
-        return Value(double(v->id));
-    });
-    vm.addNative("audio_source_stop", [](Instance& self, Args&) {
-        stopVoices([&](const Voice& v) { return v.source.lock().get() == &self; });
-        return Value();
-    });
-
     // store: installed games come from games/; saves live in saves/<id>.sav (the online store doesn't exist yet)
     vm.addNative("game_list", [](Instance&, Args&) {
         auto list = std::make_shared<Array>();
@@ -1869,6 +1876,8 @@ static void registerSdk() {
         return Value(list);
     });
     vm.addNative("game_installed", [](Instance&, Args& a) { return Value(isGame(gameDir(str(a, 0)))); });
+
+    vm.addNative("store_default_url", [](Instance&, Args&) { return Value(storeDefaultUrl()); });
 
     // loja online (só o firmware): o catálogo e os downloads rodam na thread da loja
     vm.addNative("store_set_url", [](Instance&, Args& a) {
@@ -2354,6 +2363,7 @@ int main(int argc, char** argv) {
             text(W - 113, 14, buf, 9, estourou ? 0xFF6B6B : 0x9BE86B);
         }
         present(rc);
+        if (simulatorAudioSourceTracker) simulatorAudioSourceTracker->update();
         updateAudio();
         if (swapIntervalFn) swapIntervalFn(gameSelectedPacing ? 0 : 1);
         SwapBuffers(dc);
