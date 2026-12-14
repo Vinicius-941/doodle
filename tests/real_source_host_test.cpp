@@ -1,0 +1,145 @@
+// Portable no-window smoke host: compile firmware and a real game from the repository,
+// then execute real callbacks against explicit headless platform stubs.
+#include "compiler.h"
+#include "vm.h"
+
+#include <filesystem>
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <regex>
+#include <set>
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace std::string_literals;
+
+#ifndef DOODLE_ROOT
+#define DOODLE_ROOT "."
+#endif
+
+static std::string readText(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read " + path.string());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+static std::vector<SourceFile> sources(const fs::path& directory) {
+    std::vector<SourceFile> result;
+    for (const auto& entry : fs::directory_iterator(directory))
+        if (entry.is_regular_file() && entry.path().extension() == ".doo")
+            result.push_back({entry.path().filename().generic_string(), readText(entry.path())});
+    return result;
+}
+
+static void registerHeadlessNatives(VM& vm, const std::vector<SourceFile>& files) {
+    std::regex call(R"rx(\b([A-Za-z_][A-Za-z0-9_]*)\s*\()rx");
+    std::set<std::string> names;
+    for (const auto& file : files)
+        for (std::sregex_iterator it(file.source.begin(), file.source.end(), call), end; it != end; ++it)
+            names.insert((*it)[1].str());
+    names.insert("delta_time");
+    names.insert("delta_time_real");
+
+    for (const char* button : {"btn_up", "btn_down", "btn_left", "btn_right", "btn_a", "btn_b", "btn_x", "btn_y",
+                               "btn_l", "btn_r", "btn_start", "btn_select", "btn_home"})
+        vm.constants[button] = Value(0.0);
+
+    for (const auto& name : names) {
+        if (name == "button_check" || name == "button_check_pressed") {
+            vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(false); });
+        } else if (name == "delta_time" || name == "delta_time_real") {
+            vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(1.0 / 60.0); });
+        } else if (name == "save_get") {
+            vm.addNative(name, [](Instance&, std::vector<Value>& args) {
+                return args.size() > 1 ? args[1] : Value(0.0);
+            });
+        } else if (name == "array_length") {
+            vm.addNative(name, [](Instance&, std::vector<Value>& args) {
+                if (!args.empty()) if (auto p = std::get_if<std::shared_ptr<Array>>(&args[0]))
+                    return Value(double(*p ? (*p)->size() : 0));
+                return Value(0.0);
+            });
+        } else if (name == "string_width") {
+            vm.addNative(name, [](Instance&, std::vector<Value>& args) {
+                auto length = args.empty() ? 0u : toString(args[0]).size();
+                double size = args.size() > 1 && std::holds_alternative<double>(args[1]) ? std::get<double>(args[1]) : 9.0;
+                return Value(double(length) * size * 0.55);
+            });
+        } else if (name == "min" || name == "max" || name == "make_color_rgb") {
+            vm.addNative(name, [name](Instance&, std::vector<Value>& args) {
+                if (name == "make_color_rgb") return Value(0.0);
+                double value = args.empty() || !std::holds_alternative<double>(args[0]) ? 0.0 : std::get<double>(args[0]);
+                for (std::size_t i = 1; i < args.size(); ++i) if (std::holds_alternative<double>(args[i]))
+                    value = name == "min" ? std::min(value, std::get<double>(args[i]))
+                                           : std::max(value, std::get<double>(args[i]));
+                return Value(value);
+            });
+        } else {
+            vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(); });
+        }
+    }
+
+    const std::regex usePattern(R"rx(\buse\s+([A-Za-z_][A-Za-z0-9_]*))rx");
+    for (const auto& file : files)
+        for (std::sregex_iterator it(file.source.begin(), file.source.end(), usePattern), end; it != end; ++it)
+            vm.components.try_emplace((*it)[1].str());
+}
+
+int main() {
+    try {
+        const fs::path root = fs::u8path(DOODLE_ROOT);
+        auto firmwareFiles = sources(root / "firmware");
+        auto gameFiles = sources(root / "games" / "quadrado");
+        std::vector<SourceFile> prefabs;
+        for (const char* id : {"Canvas", "Text", "Image", "Button", "Slider", "TextField", "List", "UIElement"}) {
+            auto path = root / "sdk" / "prefabs" / (std::string(id) + ".doo");
+            prefabs.push_back({path.filename().generic_string(), readText(path)});
+        }
+        auto firmwareBindings = firmwareFiles;
+        firmwareBindings.insert(firmwareBindings.end(), prefabs.begin(), prefabs.end());
+
+        VM vm;
+        registerHeadlessNatives(vm, firmwareBindings);
+        auto firmware = compileAll(firmwareFiles, vm, true, prefabs);
+        if (firmware.empty()) throw std::runtime_error("firmware compilou sem objetos");
+
+        // Each game gets its own native table, just as separate programs do in the host.
+        VM gameVm;
+        registerHeadlessNatives(gameVm, gameFiles);
+        auto game = compileAll(gameFiles, gameVm, false);
+        if (game.empty()) throw std::runtime_error("quadrado compilou sem objetos");
+
+        auto findRoot = [](const auto& objects, const std::string& id) {
+            for (const auto& object : objects) if (object->name == id) return object;
+            throw std::runtime_error("root object missing: " + id);
+        };
+
+        std::vector<std::shared_ptr<Instance>> firmwareScene;
+        vm.scene = &firmwareScene;
+        auto firmwareRoot = vm.instantiate(findRoot(firmware, "Firmware"));
+        firmwareScene.push_back(firmwareRoot);
+        vm.call(*firmwareRoot, "create");
+        for (int i = 0; i < 3; ++i) {
+            vm.call(*firmwareRoot, "step");
+            vm.call(*firmwareRoot, "draw");
+        }
+
+        std::vector<std::shared_ptr<Instance>> gameScene;
+        gameVm.scene = &gameScene;
+        auto gameRoot = gameVm.instantiate(findRoot(game, "Quadrado"));
+        gameScene.push_back(gameRoot);
+        gameVm.call(*gameRoot, "create");
+        gameVm.call(*gameRoot, "step");
+        gameVm.call(*gameRoot, "draw");
+
+        std::puts("ok real sources: firmware boot/draw + quadrado create/step/draw (headless stubs)");
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "ERROR %s\n", e.what());
+        return 1;
+    }
+}

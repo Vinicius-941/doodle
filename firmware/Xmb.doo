@@ -18,9 +18,9 @@ var jogos = []       // pastas em games/
 var titulos = []
 
 var volume = 80      // configurações, salvas em saves/sistema.sav
-var tema = 0
-var temaNomes = ["Azul", "Verde", "Roxo", "Laranja", "Grafite"]
-var temaCores = [0x2A5BD7, 0x2E9A5A, 0x7A3FC0, 0xD0702A, 0x5A6070]
+var tema = 5
+var temaNomes = ["Azul", "Verde", "Roxo", "Laranja", "Grafite", "Dudu (Amarelo e preto)"]
+var temaCores = [0x2A5BD7, 0x2E9A5A, 0x7A3FC0, 0xD0702A, 0x5A6070, 0xFFC400]
 
 var raiz             // o objeto do boot (main.doo), que sabe desligar o console
 var loja             // o aplicativo da loja (Loja.doo), criado na primeira vez que abre
@@ -34,7 +34,7 @@ var baixava = false       // tinha download da loja rolando no quadro anterior
 function create() {
     listarJogos()
     volume = save_get("volume", 80)
-    tema = max(0, min(array_length(temaNomes) - 1, save_get("tema", 0)))
+    tema = max(0, min(array_length(temaNomes) - 1, save_get("tema", 5)))
     system_volume(volume / 100)
     if (save_get("clockConfigured", false)) {
         system_clock_config(save_get("clockOffset", system_clock_offset()), save_get("clockManual", false), save_get("clockManualValue", ""))
@@ -208,6 +208,7 @@ function dica(c, i) {
 function draw() {
     if (aplicativoAberto()) { return }   // quem desenha agora é a loja ou as configurações
     fundo()
+    draw_sprite("firmware/Dudu.png", 8, 5, 22, 22, 1)
 
     var hora = clock_date() + "  " + clock_time()
     draw_text(312 - string_width(hora, 10), 6, hora, 10, 0xFFFFFF)
@@ -264,7 +265,9 @@ function item(c, i, y, on) {
     var a = 0.6
     if (on) {
         a = 1
-        draw_rectangle(col - 24, y - 17, 262, 34, 0xFFFFFF, 0.07 + 0.04 * sin(t * 3))   // brilho pulsando
+        var brilho = 0xFFFFFF
+        if (tema == 5) { brilho = 0xFFC400 }
+        draw_rectangle(col - 24, y - 17, 262, 34, brilho, 0.07 + 0.04 * sin(t * 3))   // brilho pulsando
     }
     if (c == 1 && array_length(jogos) > 0) {
         var w = 44
@@ -297,6 +300,18 @@ function item(c, i, y, on) {
 
 function fundo() {   // gradiente na cor do tema + onda de luz ondulando, como no PS3
     var c = temaCores[tema]
+    if (tema == 5) {
+        draw_gradient(0, 0, 320, 180, 0x000000, 0x17130A)
+        for (var camada = 0; camada < 2; camada += 1) {
+            var v = 0.35 + camada * 0.25
+            for (var x = 0; x < 320; x += 2) {
+                var y = 124 + sin(x * 0.018 + t * v + camada * 2.1) * (13 + camada * 5) + sin(x * 0.046 - t * 0.7) * 3
+                draw_gradient(x, y - 10, 2, 10, 0xFFC400, 0xFFC400, 0, 0.15)
+                draw_gradient(x, y, 2, 10, 0xFFC400, 0xFFC400, 0.15, 0)
+            }
+        }
+        return
+    }
     draw_gradient(0, 0, 320, 180, escuro(c, 0.2), c)
     for (var camada = 0; camada < 2; camada += 1) {
         var v = 0.35 + camada * 0.25
@@ -312,6 +327,13 @@ function fundo() {   // gradiente na cor do tema + onda de luz ondulando, como n
 // telas, não só no menu, e não há quatro cópias deste cabeçalho espalhadas.
 function fundoApp(titulo, canto) {
     var c = temaCores[tema]
+    if (tema == 5) {
+        draw_gradient(0, 0, 320, 180, 0x000000, 0x17130A)
+        draw_rectangle(0, 0, 320, 14, 0xFFC400)
+        draw_text(6, 2, titulo, 10, 0x000000)
+        if (canto != "") { draw_text(314 - string_width(canto, 9), 3, canto, 9, 0x000000) }
+        return
+    }
     draw_gradient(0, 0, 320, 180, escuro(c, 0.12), escuro(c, 0.4))
     draw_rectangle(0, 0, 320, 14, escuro(c, 0.5))
     draw_text(6, 2, titulo, 10, 0xFFFFFF)
@@ -321,6 +343,11 @@ function fundoApp(titulo, canto) {
 // A caixa das perguntas (desligar, apagar save, desinstalar): mesma cara em qualquer tela, na cor do tema.
 function caixaTema(x, y, w, h) {
     draw_rectangle(0, 0, 320, 180, 0x000000, 0.7)
+    if (tema == 5) {
+        draw_rectangle(x, y, w, h, 0x17130A)
+        draw_rectangle(x, y, w, 2, 0xFFC400, 0.8)
+        return
+    }
     draw_rectangle(x, y, w, h, escuro(temaCores[tema], 0.15))
     draw_rectangle(x, y, w, 2, 0xFFFFFF, 0.5)
 }

@@ -51,6 +51,7 @@
 #include "spatial_audio.h"
 #include "save.h"
 #include "texto.h"
+#include "text_api.h"
 #include "wav.h"
 
 namespace fs = std::filesystem;
@@ -1480,22 +1481,11 @@ static void registerSdk() {
         glEnd();
         return Value();
     });
-    vm.addNative("draw_text", [](Instance&, Args& a) {  // (x, y, text, size, color, alpha)
-        text(argNum(a, 0), argNum(a, 1), str(a, 2), argNum(a, 3), argNum(a, 4), opt(a, 5, 1));
-        return Value();
-    });
-    vm.addNative("string_width", [](Instance&, Args& a) { return Value(textWidth(str(a, 0), argNum(a, 1))); });
-    vm.addNative("string_shorten", [](Instance&, Args& a) {  // (texto, largura, tam): corta com "..." até caber
-        double tam = argNum(a, 2);
-        return Value(encurtaTexto(str(a, 0), argNum(a, 1), [tam](const std::string& t) { return textWidth(t, tam); }));
-    });
-    vm.addNative("string_wrap", [](Instance&, Args& a) {  // (texto, largura, tam): linhas que cabem, sem cortar palavra
-        double tam = argNum(a, 2);
-        auto linhas = std::make_shared<Array>();
-        for (auto& l : quebraLinhas(str(a, 0), argNum(a, 1), [tam](const std::string& t) { return textWidth(t, tam); }))
-            linhas->push_back(Value(l));
-        return Value(linhas);
-    });
+    doodle::text_api::registerBindings(vm,
+        [](const std::string& value, double size) { return textWidth(value, size); },
+        [](double x, double y, const std::string& value, double size, double color, double alpha) {
+            text(x, y, value, size, color, alpha);
+        });
     vm.addNative("draw_sprite", [](Instance&, Args& a) {  // (path, x, y, w, h, alpha) -> false if the file is missing
         const Image& img = image(active->base / fs::u8path(str(a, 0)));
         if (!img.tex) return Value(false);

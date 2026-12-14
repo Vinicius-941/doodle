@@ -24,6 +24,7 @@ function draw() {
         return
     }
     draw_clear(0x000000)
+    draw_sprite("firmware/Dudu.png", 136, 10, 48, 48, 1)
     var k = min(1, t / 1.2)   // o logo acende em 1.2 s
     if (k == 1 && !chimed) {
         audio_play_tone(784, 250)

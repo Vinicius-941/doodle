@@ -18,19 +18,23 @@ add_library(sdk STATIC sdk/physics.cpp sdk/obj.cpp sdk/wav.cpp sdk/save.cpp sdk/
 target_include_directories(sdk PUBLIC sdk)
 target_link_libraries(sdk PUBLIC doo)
 
-# Simulator: virtual Doodle hardware on Windows. Reads firmware/ and games/ from the source tree,
-# so editing a .doo only needs a relaunch from the menu, not a rebuild.
-add_executable(doodle simulator/main.cpp simulator/net.cpp simulator/assinatura.cpp)
-target_link_libraries(doodle PRIVATE sdk opengl32 glu32 xaudio2 xinput windowscodecs ole32 winhttp mfplat mfreadwrite mfuuid bcrypt)
-target_include_directories(doodle PRIVATE engine)
-target_compile_definitions(doodle PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}" UNICODE _UNICODE NOMINMAX)
+if(WIN32)
+  # Windows simulator adapter. The shared VM, SDK, engine contracts and tests below
+  # remain buildable without this target or its platform libraries.
+  add_executable(doodle simulator/main.cpp simulator/net.cpp simulator/assinatura.cpp)
+  target_link_libraries(doodle PRIVATE sdk opengl32 glu32 xaudio2 xinput windowscodecs ole32 winhttp mfplat mfreadwrite mfuuid bcrypt)
+  target_include_directories(doodle PRIVATE engine)
+  target_compile_definitions(doodle PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}" UNICODE _UNICODE NOMINMAX)
+endif()
 
 enable_testing()
 add_executable(doo_test tests/doo_test.cpp)
 target_link_libraries(doo_test PRIVATE sdk)
 target_compile_definitions(doo_test PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")  # tests the SDK prefabs too
 add_test(NAME doo_test COMMAND doo_test)
-add_test(NAME doo_check COMMAND doodle --check)
+if(WIN32)
+  add_test(NAME doo_check COMMAND doodle --check)
+endif()
 
 # Portable host/session contract checks; this target has no Windows or graphics/audio dependencies.
 add_executable(program_session_test tests/program_session_test.cpp)
@@ -70,3 +74,13 @@ add_test(NAME vm_memory_test COMMAND vm_memory_test)
 add_executable(spatial_audio_test tests/spatial_audio_test.cpp)
 target_include_directories(spatial_audio_test PRIVATE sdk)
 add_test(NAME spatial_audio_test COMMAND spatial_audio_test)
+
+# Loads and executes actual repository firmware/game sources with explicit headless services.
+add_executable(real_source_host_test tests/real_source_host_test.cpp)
+target_link_libraries(real_source_host_test PRIVATE sdk)
+target_compile_definitions(real_source_host_test PRIVATE DOODLE_ROOT="${CMAKE_SOURCE_DIR}")
+add_test(NAME real_source_host_test COMMAND real_source_host_test)
+
+add_executable(text_api_test tests/text_api_test.cpp)
+target_link_libraries(text_api_test PRIVATE sdk)
+add_test(NAME text_api_test COMMAND text_api_test)
