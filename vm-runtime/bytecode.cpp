@@ -1,5 +1,6 @@
 #include "bytecode.h"
 
+#include <cstdint>
 #include <cstring>
 #include <map>
 #include <unordered_map>
