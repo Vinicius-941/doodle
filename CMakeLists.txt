@@ -140,7 +140,7 @@ target_link_libraries(local_catalog_test PRIVATE doodle_catalog)
 add_test(NAME local_catalog_test COMMAND local_catalog_test)
 
 if(UNIX AND NOT APPLE)
-  option(DOODLE_BUILD_LINUX_HOST "Build the SDL2/OpenGL graphical Linux host" ON)
+  option(DOODLE_BUILD_LINUX_HOST "Build the SDL2/OpenGL graphical Linux host" OFF)
   if(DOODLE_BUILD_LINUX_HOST)
     find_package(SDL2 REQUIRED)
     find_package(SDL2_image REQUIRED)

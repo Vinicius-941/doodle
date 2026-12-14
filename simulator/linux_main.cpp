@@ -228,6 +228,10 @@ int main(int argc, char** argv) {
         const fs::path catalogRoot = !explicitCatalog.empty() ? explicitCatalog : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
         if (fs::exists(catalogRoot/"catalogo.txt")) catalogPackages = doodle::catalog::read(catalogRoot);
         auto packageFor=[&](const std::string& id)->const doodle::catalog::Package* { for(const auto& p:catalogPackages)if(p.id==id)return &p; return nullptr; };
+        vm.addNative("game_title",[&](Instance&,std::vector<Value>&a){
+            if(a.empty())return Value(std::string());const auto id=toString(a[0]);if(auto p=packageFor(id);p&&!p->title.empty())return Value(p->title);
+            if(id=="quadrado")return Value(std::string("Quadrado"));if(id=="doo-craft")return Value(std::string("Doo-Craft"));if(id=="test-3d")return Value(std::string("Vale das Moedas"));return Value(id);
+        });
         vm.addNative("store_default_url",[](Instance&,std::vector<Value>&){return Value(std::string("local://catalogo"));});
         vm.addNative("store_set_url",[](Instance&,std::vector<Value>&){return Value(true);});
         vm.addNative("store_refresh",[](Instance&,std::vector<Value>&){return Value(true);});
