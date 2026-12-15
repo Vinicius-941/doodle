@@ -23,15 +23,19 @@ function draw() {
     if (menu) {
         return
     }
-    draw_clear(0x000000)
-    draw_sprite("firmware/Dudu.png", 136, 10, 48, 48, 1)
-    var k = min(1, t / 1.2)   // o logo acende em 1.2 s
+    draw_clear(0x050608)
+    draw_rectangle(20, 18, 280, 1, 0xFFC400, 0.38)
+    draw_sprite("firmware/doodle.png", 136, 32, 48, 48, 1)
+    var k = min(1, t / 1.2)
     if (k == 1 && !chimed) {
         audio_play_tone(784, 250)
         chimed = true
     }
-    centered(60, "DOODLE", 34, make_color_rgb(255 * k, 255 * k, 255 * k))
-    centered(104, "entertainment system", 9, make_color_rgb(120 * k, 140 * k, 200 * k))
+    centered(89, "DOODLE", 28, make_color_rgb(255 * k, 196 * k, 0))
+    centered(119, "CONSOLE DE JOGOS PEQUENOS", 9, make_color_rgb(190 * k, 195 * k, 203 * k))
+    draw_rectangle(96, 143, 128, 2, 0x3D3B32, 0.8)
+    draw_rectangle(96, 143, 128 * min(1, t / 2.8), 2, 0xFFC400, 0.9)
+    centered(156, "INICIANDO O SISTEMA", 8, make_color_rgb(160 * k, 164 * k, 170 * k))
 }
 
 // O console desliga quando a raiz do firmware morre: é o menu que pede, depois de confirmar.

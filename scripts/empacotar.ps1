@@ -6,13 +6,18 @@
 #   .\scripts\empacotar.ps1 -SemZip      so a pasta
 #
 # Sai em dist\Doodle\ e dist\Doodle.zip.
-param([switch]$Fonte, [switch]$SemZip)
+param([switch]$Fonte, [switch]$SemZip, [string]$BuildDir = '', [string]$OutputDir = '')
 
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent $PSScriptRoot
-$doodle = Join-Path $raiz "build\Release\doodle.exe"
-$compilador = Join-Path $raiz "build\Release\doo-tool.exe"
-$destino = Join-Path $raiz "dist\Doodle"
+if (-not $BuildDir) {
+    $BuildDir = Join-Path $raiz "build\Release"
+    if (-not (Test-Path (Join-Path $BuildDir "doodle.exe"))) { $BuildDir = Join-Path $raiz "build-hotfix-win" }
+}
+if (-not $OutputDir) { $OutputDir = Join-Path $raiz "dist" }
+$doodle = Join-Path $BuildDir "doodle.exe"
+$compilador = Join-Path $BuildDir "doo-tool.exe"
+$destino = Join-Path $OutputDir "Doodle"
 
 if (-not (Test-Path $doodle)) { throw "compile antes: cmake --build build --config Release (falta $doodle)" }
 if (-not (Test-Path $compilador)) { throw "compile antes: cmake --build build --config Release (falta $compilador)" }
@@ -23,7 +28,32 @@ New-Item -ItemType Directory $destino -Force | Out-Null
 Copy-Item $doodle $destino
 if ($IsWindows -or $env:OS -eq "Windows_NT") {
     # vcpkg app-local deployment places SDL/cURL/OpenSSL runtime DLLs beside the executable.
-    Get-ChildItem (Split-Path -Parent $doodle) -Filter "*.dll" -File | Copy-Item -Destination $destino -Force
+    Get-ChildItem (Split-Path -Parent $doodle) -Filter "*.dll" -File | Where-Object { $_.Name -notmatch '^(api-ms-win-|ext-ms-win-)' } | Copy-Item -Destination $destino -Force
+    $objdump = Get-Command objdump -ErrorAction SilentlyContinue
+    if ($objdump) {
+        $searchDirs = @((Split-Path -Parent $doodle)) + @($env:PATH -split ';' | Where-Object { $_ -and (Test-Path -LiteralPath $_) -and $_ -notmatch '(?i)\\(system32|syswow64)(\\|$)' })
+        if (Test-Path -LiteralPath 'C:\msys64\mingw64\bin') { $searchDirs += 'C:\msys64\mingw64\bin' }
+        $searchDirs = @($searchDirs | Select-Object -Unique)
+        $queue = [Collections.Generic.Queue[string]]::new()
+        $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $queue.Enqueue($doodle)
+        $queue.Enqueue($compilador)
+        $systemDll = '^(api-ms-win-|ext-ms-win-|kernel32|user32|gdi32|opengl32|advapi32|bcrypt|crypt32|iphlpapi|secur32|ws2_32|wldap32|ole32|oleaut32|setupapi|shell32|version|winmm|imm32|ntdll|msvcrt|comdlg32|shcore|dwmapi|rpcrt4|normaliz|dwrite|winhttp|combase|userenv|usp10|gdiplus|uxtheme|shlwapi|comctl32|dnsapi|netapi32)\.dll$'
+        while ($queue.Count -gt 0) {
+            $image = $queue.Dequeue()
+            if (-not $visited.Add($image)) { continue }
+            $imports = & $objdump.Source -p $image 2>$null | ForEach-Object { if ($_ -match '^\s*DLL Name:\s*(\S+)') { $Matches[1] } }
+            foreach ($dll in $imports) {
+                if ($dll -match $systemDll) { continue }
+                $found = $null
+                foreach ($dir in $searchDirs) { $candidate = Join-Path $dir $dll; if (Test-Path -LiteralPath $candidate) { $found = $candidate; break } }
+                if (-not $found) { throw "Dependência nativa não encontrada para o console: $dll (importada por $image)." }
+                $runtimeCopy = Join-Path $destino $dll
+                if (-not (Test-Path -LiteralPath $runtimeCopy)) { Copy-Item -LiteralPath $found -Destination $runtimeCopy -Force }
+                $queue.Enqueue($runtimeCopy)
+            }
+        }
+    }
 }
 New-Item -ItemType Directory (Join-Path $destino "scripts") -Force | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "catalogo-local.ps1") (Join-Path $destino "scripts\catalogo-local.ps1")
@@ -80,7 +110,7 @@ Para instalar um catalogo gratuito sem internet, copie o catalogo e suas pastas 
 $leiame | Out-File (Join-Path $destino "LEIAME.txt") -Encoding utf8
 
 if (-not $SemZip) {
-    $zip = Join-Path $raiz "dist\Doodle.zip"
+    $zip = Join-Path $OutputDir "Doodle.zip"
     if (Test-Path $zip) { Remove-Item $zip }
     Compress-Archive -Path $destino -DestinationPath $zip
     "zip: $zip"

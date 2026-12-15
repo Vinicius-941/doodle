@@ -6,6 +6,17 @@ o simulador Win32 antigo permanece como alvo opcional de compatibilidade.
 O compilador, a VM e o simulador são implementados em C++; o firmware, os prefabs
 do SDK e os jogos são escritos em Doo.
 
+## Kit de desenvolvimento
+
+Para criar jogos sem configurar um ambiente de compilação, baixe o pacote
+offline **Doodle Studio** na pasta `dist` (ou gere-o com
+`scripts/empacotar-sdk.ps1`). O Studio cria projetos 2D/3D, edita Doo, compila,
+executa no host SDL, abre o depurador interativo e empacota um ZIP instalável.
+O passo a passo e as APIs estão em [docs/primeiro-jogo.md](docs/primeiro-jogo.md).
+O pacote usa PowerShell/Windows Forms já incluídos no Windows e não consulta a
+rede. O depurador pausa na VM real, mas sua interface é terminal; o medidor F3
+é uma estimativa do estado mutável da VM, não do processo inteiro.
+
 ## Vibe Coding
 
 Este projeto foi desenvolvido com **Vibe Coding**, usando inteligência artificial
@@ -43,11 +54,12 @@ O SDK offline e multiplataforma também inclui `doo-tool`: `doo-tool --check .` 
 jogos; `doo-tool --build games/quadrado games/quadrado/jogo.doobc .` gera e valida bytecode distribuível.
 Esse CLI não abre janela, não usa rede e rejeita natives desconhecidas ou privilegiadas em jogos.
 
-O simulador abre o firmware: um menu no estilo XMB com três colunas — Configurações,
-Jogos e Loja — e quatro telas de aplicativo em tela cheia: a loja, as configurações
-(volume, tema, endereço da loja e controles), a ficha do jogo (**Y** na lista: capa,
-espaço em disco, dados salvos, apagar save e desinstalar) e a tabela de controles.
-O tema escolhido vale em todas as telas, e "Desligar o console" fecha o console.
+O simulador abre o firmware: o XMB mantém Sistema, Biblioteca e Loja sempre à vista.
+A Biblioteca destaca a capa, o título e a descrição real de `info.txt`, além do estado do
+save; **A** inicia e **Y** abre a ficha. Sistema reúne volume, cor de destaque, cinco
+papéis de parede com prévia, catálogo gratuito, relógio, tela cheia e controles. Tema,
+fundo e opções do console ficam salvos. O mascote e a identidade visual usam Doodle,
+em amarelo e preto; `firmware/doodle.png` também é o ícone do executável Windows.
 Os arquivos `.doo` são compilados ao carregar o programa; editar um jogo não
 exige recompilar o simulador. Mantenha as pastas de código e recursos no local
 usado na configuração do CMake.

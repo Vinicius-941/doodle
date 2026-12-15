@@ -32,9 +32,10 @@ struct TestInput : Input {
     void poll() override { heldButtons.beginFrame(); heldButtons.set(BTN_ACTION_1, true); }
     bool held(Button button, unsigned) const override { return heldButtons.held(button); }
     bool justPressed(Button button, unsigned) const override { return heldButtons.justPressed(button); }
-    GamepadAxes axes(unsigned) const override { return {}; }
+    GamepadAxes axes(unsigned) const override { return currentAxes; }
     void vibrate(unsigned, double, double) override {}
     DigitalInputState heldButtons;
+    GamepadAxes currentAxes{0, 0, 0.25, -0.5};
 };
 struct TestDisplay : Display {
     void present(const std::vector<RenderCommand>& frame) override { lastFrame = frame; }
@@ -79,9 +80,9 @@ int main() {
     if (!services.input.justPressed(BTN_ACTION_1)) return 4;
     RenderCommand text;
     text.kind = RenderCommand::Kind::Text;
-    text.textOrAsset = "Dudu";
+    text.textOrAsset = "Doodle";
     services.display.present({text});
-    if (display.lastFrame.size() != 1 || display.lastFrame[0].textOrAsset != "Dudu") return 5;
+    if (display.lastFrame.size() != 1 || display.lastFrame[0].textOrAsset != "Doodle") return 5;
     AudioEvent tone;
     if (services.audio.submit(tone) != 1 || services.time.monotonicSeconds() != 2.5) return 6;
     if (!services.signatures.verify({}, {}, {})) return 7;
@@ -99,6 +100,8 @@ var offset = 0
 var configured = false
 var rawSave = ""
 var buttonLabel = ""
+var lookX = 0
+var lookY = 0
 function run() {
     save_set("record", "42")
     score = save_get("record", "missing")
@@ -110,6 +113,8 @@ function run() {
     configured = system_clock_config(-120, true, "2026-12-14 21:10")
     rawSave = game_save_data("quadrado")
     buttonLabel = button_name(btn_action_1)
+    lookX = look_x()
+    lookY = look_y(2)
 }
 )";
     auto probe = vm.instantiate(compile(source, "services.doo", vm, true));
@@ -124,6 +129,7 @@ function run() {
         time.configuredValue != "2026-12-14 21:10") return 14;
     if (std::get<std::string>(*probe->field("rawSave")) != "score\t7") return 20;
     if (std::get<std::string>(*probe->field("buttonLabel")) != "A") return 21;
+    if (std::get<double>(*probe->field("lookX")) != 0.25 || std::get<double>(*probe->field("lookY")) != -0.5) return 22;
     if (saves.dataByNamespace.count("firmware:sistema") != 1) return 15;
     if (saves.dataByNamespace.count("game:quadrado") != 1) return 16;
 
@@ -155,7 +161,7 @@ function run() { save_set("owner", "active") time_set_scale(0.5) }
 object ImmediateDraw
 function draw() {
     draw_rectangle(1, 2, 3, 4, 0xFFCC00)
-    draw_text(5, 6, "Dudu", 9, 0x000000)
+    draw_text(5, 6, "Doodle", 9, 0x000000)
     draw_clear(0xFFFFFF)
 }
 )", "immediate.doo", renderVm, false));

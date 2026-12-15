@@ -19,8 +19,10 @@ var titulos = []
 
 var volume = 80      // configurações, salvas em saves/sistema.sav
 var tema = 5
-var temaNomes = ["Azul", "Verde", "Roxo", "Laranja", "Grafite", "Dudu (Amarelo e preto)"]
+var temaNomes = ["Azul", "Verde", "Roxo", "Laranja", "Grafite", "Doodle amarelo"]
 var temaCores = [0x2A5BD7, 0x2E9A5A, 0x7A3FC0, 0xD0702A, 0x5A6070, 0xFFC400]
+var papel = 0
+var papelNomes = ["Onda Doodle", "Grade", "Noite", "Horizonte", "Aurora"]
 
 var raiz             // o objeto do boot (main.doo), que sabe desligar o console
 var loja             // o aplicativo da loja (Loja.doo), criado na primeira vez que abre
@@ -35,6 +37,7 @@ function create() {
     listarJogos()
     volume = save_get("volume", 80)
     tema = max(0, min(array_length(temaNomes) - 1, save_get("tema", 5)))
+    papel = max(0, min(array_length(papelNomes) - 1, save_get("papel", 0)))
     system_volume(volume / 100)
     if (save_get("clockConfigured", false)) {
         system_clock_config(save_get("clockOffset", system_clock_offset()), save_get("clockManual", false), save_get("clockManualValue", ""))
@@ -208,43 +211,46 @@ function dica(c, i) {
 function draw() {
     if (aplicativoAberto()) { return }   // quem desenha agora é a loja ou as configurações
     fundo()
-    draw_sprite("firmware/Dudu.png", 8, 5, 22, 22, 1)
-
+    draw_rectangle(0, 0, 320, 25, 0x07090C, 0.84)
+    draw_rectangle(0, 24, 320, 1, corTema(), 0.72)
+    draw_sprite("firmware/doodle.png", 8, 4, 18, 18, 1)
+    draw_text(31, 5, "DOODLE", 12, corTema())
+    draw_text(84, 8, "SISTEMA DE JOGOS", 8, 0xB6BBC3, 0.9)
     var hora = clock_date() + "  " + clock_time()
-    draw_text(312 - string_width(hora, 10), 6, hora, 10, 0xFFFFFF)
+    draw_text(312 - string_width(hora, 9), 7, hora, 9, 0xFFFFFF)
     if (store_busy()) {   // a loja continua trabalhando com o menu na tela
         var baixa = "loja: conectando"
         if (store_progress() > 0) { baixa = "baixando " + floor(store_progress() * 100) + "%" }
-        draw_text(312 - string_width(baixa, 9), 20, baixa, 9, 0xD8DCE4, 0.9)
+        draw_text(312 - string_width(baixa, 8), 16, baixa, 8, 0xD8DCE4, 0.9)
     }
 
+    // XMB horizontal: as três áreas continuam sempre visíveis e o foco desliza entre elas.
     for (var c = 0; c < 3; c += 1) {
-        var x = col + (c - cx) * 66
-        var s = 22
-        var a = 0.5
+        var x = 38 + c * 122
+        var s = 14
+        var a = 0.55
         if (c == cat) {
-            s = 30
+            s = 18
             a = 1
+            draw_rectangle(x - 38, 29, 76, 24, 0x000000, 0.32)
+            draw_rectangle(x - 25, 52, 50, 2, corTema(), 1)
         }
-        draw_sprite(icones[c], x - s / 2, row - s / 2, s, s, a)
+        draw_sprite(icones[c], x - s / 2, 31, s, s, a)
+        var nome = cats[c]
+        if (c == 0) { nome = "Sistema" }
+        if (c == 1) { nome = "Biblioteca" }
+        draw_text(x + 13, 35, nome, 9, 0xFFFFFF, a)
     }
-    centrado(col, row + 16, cats[cat], 10, 1)
+    draw_rectangle(8, 59, 304, 1, 0xFFFFFF, 0.14)
+    if (cat == 1) { biblioteca() }
+    else if (cat == 0) { sistema() }
+    else { lojaInicio() }
 
-    var n = contar(cat)
-    for (var i = 0; i < n; i += 1) {   // o item escolhido fica logo abaixo das categorias; os anteriores, acima
-        var d = i - sy
-        var y = 95 + d * 30
-        if (d < 0) { y = 95 + d * 64 }
-        if (d < -1) { y = 22 + (d + 1) * 30 }
-        if (y > -20 && y < 178) {
-            item(cat, i, y, i == sel[cat])
-        }
-    }
-
-    var dicas = "A: abrir    Esq/Dir: muda"
-    if (cat == 1 && array_length(jogos) > 0) { dicas = "A: jogar    Y: detalhes do jogo" }
-    if (cat == 1 && array_length(jogos) == 0) { dicas = "A: abrir a loja" }
-    draw_text(12, 166, dicas, 10, 0xFFFFFF, 0.8)
+    draw_rectangle(0, 163, 320, 1, 0xFFFFFF, 0.18)
+    var dicas = "ESQ/DIR  ÁREAS     CIMA/BAIXO  ITENS     A  ABRIR"
+    if (cat == 1 && array_length(jogos) > 0) { dicas = "CIMA/BAIXO  JOGO     A  JOGAR     Y  DETALHES" }
+    if (cat == 1 && array_length(jogos) == 0) { dicas = "A  ABRIR A LOJA     Y  DETALHES" }
+    draw_text(9, 168, dicas, 8, 0xEEF0F2, 0.86)
 
     if (confirmando) { pergunta() }
     if (fade < 1) {   // sai do preto do boot
@@ -253,6 +259,78 @@ function draw() {
     if (desligando > 0) {   // ...e volta para o preto ao desligar
         draw_rectangle(0, 0, 320, 180, 0x000000, desligando)
     }
+}
+
+function biblioteca() {
+    var total = array_length(jogos)
+    draw_text(11, 64, "BIBLIOTECA", 9, corTema())
+    draw_text(309 - string_width(total + " JOGOS", 8), 65, total + " JOGOS", 8, 0xC6CBD1, 0.9)
+    if (total == 0) {
+        draw_text(18, 91, "Sua biblioteca está vazia", 14, 0xFFFFFF)
+        draw_text(18, 112, "Abra a Loja para instalar jogos gratuitos.", 9, 0xC6CBD1)
+        draw_text(18, 128, "Os jogos ficam salvos neste console.", 9, 0x9299A4)
+        return
+    }
+    var idx = clamp(sel[1], 0, total - 1)
+    var id = jogos[idx]
+    draw_rectangle(10, 78, 88, 58, 0x050608, 0.85)
+    draw_sprite("games/" + id + "/icon.png", 12, 80, 84, 54, 1)
+    draw_rectangle(11, 78, 86, 1, corTema(), 1)
+    draw_text(108, 79, string_shorten(game_title(id), 198, 13), 13, 0xFFFFFF)
+    draw_rectangle(108, 96, 49, 10, corTema(), 0.95)
+    draw_text(112, 97, "INSTALADO", 7, 0x090A0C)
+    var detalhe = game_info(id, "descricao")
+    if (detalhe == "") { detalhe = "Jogo pronto para iniciar." }
+    var linhas = string_wrap(detalhe, 198, 9)
+    for (var i = 0; i < array_length(linhas) && i < 2; i += 1) {
+        draw_text(108, 111 + i * 10, linhas[i], 9, 0xD4D8DE, 0.92)
+    }
+    var save = "NOVO JOGO"
+    if (game_save_data(id) != "") { save = "PROGRESSO SALVO" }
+    draw_text(108, 133, save, 8, corTema(), 0.95)
+
+    // Faixa curta de capas: deixa os outros jogos descobríveis sem roubar foco do selecionado.
+    var inicio = max(0, min(idx - 1, total - 3))
+    for (var i = inicio; i < total && i < inicio + 3; i += 1) {
+        var slot = i - inicio
+        var x = 11 + slot * 101
+        var ativo = i == idx
+        if (ativo) { draw_rectangle(x, 145, 96, 15, corTema(), 0.88) }
+        draw_sprite("games/" + jogos[i] + "/icon.png", x + 2, 147, 22, 11, 1)
+        var tinta = 0xFFFFFF
+        if (ativo) { tinta = 0x08090A }
+        draw_text(x + 27, 148, string_shorten(game_title(jogos[i]), 67, 8), 8, tinta, 1)
+    }
+}
+
+function sistema() {
+    draw_text(11, 64, "SISTEMA", 9, corTema())
+    var nome = "Personalizar o console"
+    var chamada = "Ajuste aparência, áudio, horário e catálogo."
+    if (sel[0] == 1) {
+        nome = "Desligar com segurança"
+        chamada = "Encerra a sessão depois da confirmação."
+    }
+    draw_sprite("firmware/doodle.png", 14, 82, 54, 54, 1)
+    draw_text(82, 82, nome, 14, 0xFFFFFF)
+    draw_text(82, 103, chamada, 9, 0xD4D8DE)
+    draw_text(82, 119, "Volume  " + volume + "%", 9, 0xAAB0B9)
+    draw_text(82, 132, "Tema  " + temaNomes[tema] + "   •   " + papelNomes[papel], 8, 0xAAB0B9)
+    var brilho = corTema()
+    if (sel[0] == 0) { draw_rectangle(11, 151, 297, 2, brilho, 0.8) }
+    else { draw_rectangle(11, 151, 297, 2, 0xFFFFFF, 0.2) }
+}
+
+function lojaInicio() {
+    draw_text(11, 64, "LOJA GRATUITA", 9, corTema())
+    draw_sprite(icones[2], 20, 83, 48, 48, 1)
+    draw_text(82, 83, "Descubra novos jogos", 14, 0xFFFFFF)
+    draw_text(82, 103, "Catálogo local funciona sem internet.", 9, 0xD4D8DE)
+    draw_text(82, 116, "Downloads e publicação são gratuitos.", 9, 0xAAB0B9)
+    var estado = "Catálogo pronto para abrir"
+    if (store_error() != "") { estado = "Loja: " + string_shorten(store_error(), 220, 8) }
+    if (store_busy()) { estado = "Conectando ao catálogo..." }
+    draw_text(82, 136, estado, 8, corTema())
 }
 
 function pergunta() {
@@ -298,27 +376,68 @@ function item(c, i, y, on) {
     }
 }
 
-function fundo() {   // gradiente na cor do tema + onda de luz ondulando, como no PS3
-    var c = temaCores[tema]
-    if (tema == 5) {
-        draw_gradient(0, 0, 320, 180, 0x000000, 0x17130A)
-        for (var camada = 0; camada < 2; camada += 1) {
-            var v = 0.35 + camada * 0.25
-            for (var x = 0; x < 320; x += 2) {
-                var y = 124 + sin(x * 0.018 + t * v + camada * 2.1) * (13 + camada * 5) + sin(x * 0.046 - t * 0.7) * 3
-                draw_gradient(x, y - 10, 2, 10, 0xFFC400, 0xFFC400, 0, 0.15)
-                draw_gradient(x, y, 2, 10, 0xFFC400, 0xFFC400, 0.15, 0)
+function fundo() {
+    if (papel == 0) {
+        draw_gradient(0, 0, 320, 180, 0x050608, 0x17130A)
+        for (var x = 0; x < 320; x += 6) {
+            var y = 128 + sin(x * 0.025 + t * 0.55) * 12 + sin(x * 0.052 - t * 0.35) * 4
+            draw_gradient(x, y - 5, 6, 5, 0xFFC400, 0xFFC400, 0, 0.22)
+            draw_gradient(x, y, 6, 7, 0xFFC400, 0xFFC400, 0.18, 0)
+        }
+    } else if (papel == 1) {
+        draw_gradient(0, 0, 320, 180, 0x0B1115, 0x10191D)
+        for (var x = 0; x < 320; x += 20) { draw_rectangle(x, 26, 1, 134, 0x8BB1A7, 0.12) }
+        for (var y = 40; y < 164; y += 20) { draw_rectangle(0, y, 320, 1, 0x8BB1A7, 0.12) }
+        for (var i = 0; i < 10; i += 1) {
+            var px = (i * 73 + 19) % 320
+            var py = 30 + (i * 47 + 13) % 130
+            draw_rectangle(px, py, 2, 2, corTema(), 0.55)
+        }
+    } else if (papel == 2) {
+        draw_gradient(0, 0, 320, 180, 0x080E20, 0x171E3A)
+        for (var i = 0; i < 30; i += 1) {
+            var px = (i * 97 + 23) % 320
+            var py = 28 + (i * 53 + 9) % 130
+            var s = 1
+            if (i % 5 == 0) { s = 2 }
+            draw_rectangle(px, py, s, s, 0xDCE5FF, 0.28 + 0.2 * sin(t + i * 2))
+        }
+        draw_rectangle(0, 149, 320, 31, 0x070B17, 0.55)
+        draw_gradient(0, 146, 320, 3, 0x6676BD, 0x6676BD, 0, 0.5)
+    } else if (papel == 3) {
+        draw_gradient(0, 0, 320, 180, 0x17112A, 0x6A3154)
+        draw_gradient(0, 82, 320, 45, 0xE57A45, 0x9D4C55)
+        for (var i = 0; i < 8; i += 1) {
+            var y = 116 + i * 6
+            draw_gradient(0, y, 320, 6, 0x492642, 0x171526, 0.28, 0.82)
+        }
+        draw_rectangle(0, 163, 320, 17, 0x101019, 0.9)
+    } else {
+        draw_gradient(0, 0, 320, 180, 0x050B16, 0x0A2528)
+        // Aurora em fitas pixeladas e irregulares, com estrelas e uma linha de montanhas.
+        // As luzes ocupam o terço central para que os textos do XMB continuem legíveis.
+        for (var i = 0; i < 18; i += 1) {
+            var sx = (i * 83 + 17) % 320
+            var sy = 31 + (i * 47 + 9) % 98
+            var tam = 1
+            if (i % 6 == 0) { tam = 2 }
+            draw_rectangle(sx, sy, tam, tam, 0xE9E8B2, 0.3 + 0.2 * sin(t + i))
+        }
+        for (var camada = 0; camada < 3; camada += 1) {
+            var cor = 0x78E5C5
+            if (camada == 1) { cor = 0x39BBA0 }
+            if (camada == 2) { cor = 0x2D877B }
+            for (var x = 0; x < 320; x += 6) {
+                var fase = x * (0.027 + camada * 0.008) + t * (0.22 + camada * 0.09)
+                var y = 47 + camada * 18 + sin(fase) * 12 + sin(fase * 0.57 + 1.4) * 5
+                var h = 3 + (x / 6 + camada) % 4
+                draw_rectangle(x, y, 6, h, cor, 0.12 + 0.1 * sin(fase + camada))
+                draw_rectangle(x, y + h, 6, 3, cor, 0.08)
             }
         }
-        return
-    }
-    draw_gradient(0, 0, 320, 180, escuro(c, 0.2), c)
-    for (var camada = 0; camada < 2; camada += 1) {
-        var v = 0.35 + camada * 0.25
-        for (var x = 0; x < 320; x += 2) {
-            var y = 124 + sin(x * 0.018 + t * v + camada * 2.1) * (13 + camada * 5) + sin(x * 0.046 - t * 0.7) * 3
-            draw_gradient(x, y - 10, 2, 10, 0xFFFFFF, 0xFFFFFF, 0, 0.12)
-            draw_gradient(x, y, 2, 10, 0xFFFFFF, 0xFFFFFF, 0.12, 0)
+        for (var x = 0; x < 320; x += 8) {
+            var montanha = 13 + (x * 7 + floor(t * 3)) % 17
+            draw_rectangle(x, 163 - montanha, 8, montanha + 17, 0x061018, 0.96)
         }
     }
 }
@@ -326,18 +445,57 @@ function fundo() {   // gradiente na cor do tema + onda de luz ondulando, como n
 // O fundo e o cabeçalho de qualquer aplicativo do firmware: assim o tema escolhido vale em todas as
 // telas, não só no menu, e não há quatro cópias deste cabeçalho espalhadas.
 function fundoApp(titulo, canto) {
-    var c = temaCores[tema]
-    if (tema == 5) {
-        draw_gradient(0, 0, 320, 180, 0x000000, 0x17130A)
-        draw_rectangle(0, 0, 320, 14, 0xFFC400)
-        draw_text(6, 2, titulo, 10, 0x000000)
-        if (canto != "") { draw_text(314 - string_width(canto, 9), 3, canto, 9, 0x000000) }
-        return
+    fundo()
+    draw_rectangle(0, 0, 320, 16, 0x06080B, 0.88)
+    draw_rectangle(0, 15, 320, 1, corTema(), 0.9)
+    draw_text(7, 3, titulo, 10, corTema())
+    if (canto != "") { draw_text(313 - string_width(canto, 8), 4, canto, 8, 0xE4E7EB) }
+}
+
+function papelMini(x, y, w, h) {
+    if (papel == 0) {
+        draw_gradient(x, y, w, h, 0x050608, 0x17130A)
+        draw_gradient(x, y + h * 0.63, w, h * 0.14, corTema(), 0x17130A, 0.34, 0)
+        draw_gradient(x, y + h * 0.72, w, h * 0.1, 0x050608, corTema(), 0, 0.2)
+    } else if (papel == 1) {
+        draw_gradient(x, y, w, h, 0x0B1115, 0x10191D)
+        for (var i = 1; i < 6; i += 1) { draw_rectangle(x + i * w / 6, y, 1, h, 0x8BB1A7, 0.35) }
+        for (var i = 1; i < 4; i += 1) { draw_rectangle(x, y + i * h / 4, w, 1, 0x8BB1A7, 0.35) }
+        draw_rectangle(x + w * 0.68, y + h * 0.26, 3, 3, corTema(), 1)
+    } else if (papel == 2) {
+        draw_gradient(x, y, w, h, 0x080E20, 0x171E3A)
+        draw_rectangle(x + w * 0.2, y + h * 0.25, 2, 2, 0xFFFFFF, 0.8)
+        draw_rectangle(x + w * 0.62, y + h * 0.4, 2, 2, 0xFFFFFF, 0.65)
+        draw_rectangle(x, y + h * 0.78, w, h * 0.22, 0x070B17, 0.8)
+    } else if (papel == 3) {
+        draw_gradient(x, y, w, h * 0.6, 0x17112A, 0x6A3154)
+        draw_gradient(x, y + h * 0.6, w, h * 0.4, 0xE57A45, 0x492642)
+        draw_rectangle(x, y + h * 0.8, w, h * 0.2, 0x101019, 0.85)
+    } else {
+        draw_gradient(x, y, w, h, 0x050B16, 0x0A2528)
+        for (var i = 0; i < 8; i += 1) {
+            var sx = x + (i * 29 + 9) % w
+            var sy = y + (i * 17 + 5) % (h * 0.65)
+            draw_rectangle(sx, sy, 1, 1, 0xE9E8B2, 0.8)
+        }
+        for (var faixa = 0; faixa < 3; faixa += 1) {
+            var cor = 0x78E5C5
+            if (faixa == 1) { cor = 0x39BBA0 }
+            if (faixa == 2) { cor = 0x2D877B }
+            for (var i = 0; i < 9; i += 1) {
+                var px = x + i * w / 9
+                var fase = i * 0.7 + faixa * 1.8
+                var py = y + h * (0.32 + faixa * 0.16) + sin(fase) * h * 0.1
+                draw_rectangle(px, py, w / 9 + 1, 3 + (i + faixa) % 3, cor, 0.42)
+            }
+        }
+        for (var i = 0; i < 9; i += 1) {
+            var px = x + i * w / 9
+            var montanha = h * (0.16 + (i * 7 % 13) / 100)
+            draw_rectangle(px, y + h - montanha, w / 9 + 1, montanha, 0x061018, 0.96)
+        }
     }
-    draw_gradient(0, 0, 320, 180, escuro(c, 0.12), escuro(c, 0.4))
-    draw_rectangle(0, 0, 320, 14, escuro(c, 0.5))
-    draw_text(6, 2, titulo, 10, 0xFFFFFF)
-    if (canto != "") { draw_text(314 - string_width(canto, 9), 3, canto, 9, 0xD8DCE4) }
+    draw_rectangle(x, y, w, 1, corTema(), 0.9)
 }
 
 // A caixa das perguntas (desligar, apagar save, desinstalar): mesma cara em qualquer tela, na cor do tema.

@@ -8,6 +8,8 @@ var aberta = false
 var canvas
 var sVolume
 var bTema
+var bPapel
+var bCatalogo
 var cLoja
 var bTela
 var bControles
@@ -15,20 +17,24 @@ var bRelogio
 var controles        // a tela de controles (Controles.doo)
 var relogio          // tela de data e fuso
 var urlSalva = ""    // último endereço guardado, para saber quando mudou de verdade
+var editandoLoja = false
 var resumo = ""      // quantos jogos e quanto ocupam; medir disco é caro, então só ao abrir
 
 function create() {
     canvas = instance_create(Canvas)
     canvas.visible = false
     canvas.active = false
-    sVolume = canvas.slider("Volume", 20, 34, 280, 0, 100, save_get("volume", 80))
-    bTema = canvas.button("Tema", 20, 60, 280, 18)
-    cLoja = canvas.field("Loja", 20, 86, 280, save_get("loja", store_default_url()))
+    sVolume = canvas.slider("Volume geral", 8, 31, 184, 0, 100, save_get("volume", 80))
+    bTema = canvas.button("Cor de destaque", 8, 57, 184, 17)
+    bPapel = canvas.button("Plano de fundo", 8, 80, 184, 17)
+    bCatalogo = canvas.button("Catálogo gratuito", 8, 108, 184, 17)
+    cLoja = canvas.field("Endereço do catálogo", 8, 108, 304, save_get("loja", store_default_url()))
+    cLoja.visible = false
     cLoja.max = 240
     urlSalva = cLoja.value
-    bRelogio = canvas.button("Relógio", 20, 112, 88, 18)
-    bTela = canvas.button("Tela cheia", 116, 112, 88, 18)
-    bControles = canvas.button("Controles", 212, 112, 88, 18)
+    bRelogio = canvas.button("Relógio", 8, 138, 88, 18)
+    bTela = canvas.button("Tela cheia", 100, 138, 100, 18)
+    bControles = canvas.button("Controles", 204, 138, 108, 18)
 }
 
 function abrir() {
@@ -62,6 +68,7 @@ function step() {
     if ((controles && controles.aberta) || (relogio && relogio.aberta)) { return }
     if (!canvas.active && !button_check(btn_a) && !button_check(btn_b)) { canvas.active = true }
     bTema.text = "Tema: " + xmb.temaNomes[xmb.tema]
+    bPapel.text = "Fundo: " + xmb.papelNomes[xmb.papel]
     bTela.text = "Tela cheia: não"
     if (system_fullscreen()) { bTela.text = "Tela cheia: sim" }
     if (sVolume.changed) {
@@ -103,25 +110,42 @@ function step() {
         canvas.tint(xmb.corTema())   // o tema novo vale já nesta tela
         audio_play_tone(660, 40)
     }
-    if (!cLoja.holding() && cLoja.value != urlSalva) {   // fechou o teclado com um endereço novo
+    if (bPapel.clicked) {
+        xmb.papel = (xmb.papel + 1) % array_length(xmb.papelNomes)
+        save_set("papel", xmb.papel)
+        audio_play_tone(660, 40)
+    }
+    bCatalogo.text = "Catálogo: local"
+    if (urlSalva != store_default_url()) { bCatalogo.text = "Catálogo: personalizado" }
+    if (bCatalogo.clicked) {
+        editandoLoja = true
+        cLoja.visible = true
+        canvas.focus_on(cLoja)
+    }
+    if (editandoLoja && !cLoja.holding() && cLoja.value != urlSalva) {   // fechou o teclado com um endereço novo
         urlSalva = cLoja.value
         store_set_url(urlSalva)
         save_set("loja", urlSalva)
         audio_play_tone(880, 60)
     }
-    if (button_check_pressed(btn_b) && !cLoja.holding()) { fechar() }
+    if (editandoLoja && button_check_pressed(btn_b) && !cLoja.holding()) {
+        editandoLoja = false
+        cLoja.visible = false
+        canvas.focus_on(bCatalogo)
+    } else if (button_check_pressed(btn_b) && !cLoja.holding()) { fechar() }
 }
 
 function draw() {
     if (!aberta || (controles && controles.aberta) || (relogio && relogio.aberta)) { return }
-    xmb.fundoApp("CONFIGURAÇÕES", "Doodle 0.1")
+    xmb.fundoApp("PERSONALIZAÇÃO", "SISTEMA")
+    draw_rectangle(0, 16, 320, 147, 0x050608, 0.68)
+    xmb.papelMini(204, 25, 108, 57)
+    draw_text(204, 86, "PRÉVIA DO PAPEL", 8, xmb.corTema())
+    draw_text(204, 101, resumo, 8, 0xE3E6EA)
+    draw_text(204, 116, estadoLoja(), 8, 0xAEB5BE)
+    draw_text(204, 128, "320 × 180  •  16:9", 8, 0xAEB5BE)
 
-    draw_text(20, 126, "Loja: http:// ou file:///C:/... (catálogo offline)", 9, 0xD8DCE4, 0.9)
-    draw_text(20, 136, "Tela 320 x 180 (16:9); ritmo definido por jogo", 9, 0xD8DCE4, 0.9)
-    draw_text(20, 146, resumo + "   " + estadoLoja(), 9, 0xD8DCE4, 0.9)
-    draw_text(20, 156, "Linguagem Doo, no formato da GML", 9, 0xD8DCE4, 0.9)
-
-    var dica = "A altera   Esq/Dir ajusta   B volta"
+    var dica = "A altera   setas ajustam   B volta"
     if (cLoja.holding()) { dica = "Escrevendo o endereço da loja" }
     draw_text(6, 167, dica, 9, 0xFFFFFF, 0.75)
 }

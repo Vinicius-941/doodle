@@ -20,15 +20,19 @@ function reset() {
 
 function paint(focused, t) {
     var bg = background
+    var tinta = color
     var a = 0.8 * alpha
     if (focused) {
         bg = accent
+        if (accent == 0xFFC400) { tinta = 0x08090A }
         a = (0.8 + 0.2 * sin(t * 5)) * alpha
     }
     draw_rectangle(x, y, w, h, bg, a)
     if (focused) {
-        draw_rectangle(x, y, w, 2, 0xFFFFFF, 0.7 * alpha)
-        draw_rectangle(x, y + h - 2, w, 2, 0xFFFFFF, 0.7 * alpha)
+        var borda = 0xFFFFFF
+        if (accent == 0xFFC400) { borda = 0x08090A }
+        draw_rectangle(x, y, w, 2, borda, 0.45 * alpha)
+        draw_rectangle(x, y + h - 2, w, 2, borda, 0.45 * alpha)
     }
-    draw_text(x + (w - string_width(text, size)) / 2, y + (h - size) / 2, text, size, color, alpha)
+    draw_text(x + (w - string_width(text, size)) / 2, y + (h - size) / 2, text, size, tinta, alpha)
 }

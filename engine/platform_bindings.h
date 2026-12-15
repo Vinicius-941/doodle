@@ -94,6 +94,15 @@ inline void registerRuntimeBindings(VM& vm, ProgramContextProvider currentContex
         const unsigned player = static_cast<unsigned>(requestedPlayer - 1);
         return Value(input->justPressed(static_cast<Button>(raw), player));
     });
+    auto lookAxis = [input](std::vector<Value>& args, bool horizontal) {
+        const double requestedPlayer = args.empty() ? 1.0 : std::get<double>(args[0]);
+        if (requestedPlayer < 1 || requestedPlayer > 2 || std::floor(requestedPlayer) != requestedPlayer)
+            throw std::runtime_error("look_x/look_y: jogador inválido (use 1 ou 2)");
+        const auto axes = input->axes(static_cast<unsigned>(requestedPlayer - 1));
+        return Value(horizontal ? axes.rightX : axes.rightY);
+    };
+    vm.addNative("look_x", [lookAxis](Instance&, std::vector<Value>& args) { return lookAxis(args, true); });
+    vm.addNative("look_y", [lookAxis](Instance&, std::vector<Value>& args) { return lookAxis(args, false); });
     const auto simulationDelta = services.simulationDelta ? services.simulationDelta : [time] { return time->frameDeltaSeconds(); };
     const auto simulationScale = services.simulationScale ? services.simulationScale : [] { return 1.0; };
     const auto setSimulationScale = services.setSimulationScale ? services.setSimulationScale : [](double) {};

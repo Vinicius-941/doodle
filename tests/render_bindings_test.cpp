@@ -57,7 +57,7 @@ function draw() {
     draw_gradient(5, 6, 7, 8, 0x111111, 0xEEEEEE, 0.2, 0.8)
     found = draw_sprite("icon.png", 9, 10, 11, 12, 0.7)
     missing = draw_sprite("missing.png", 9, 10, 11, 12)
-    draw_text(13, 14, "Dudu", 9, 0xFFFFFF, 1)
+    draw_text(13, 14, "Doodle", 9, 0xFFFFFF, 1)
 }
 )", "render_probe.doo", vm, false));
     vm.call(*object, "draw");
@@ -67,7 +67,7 @@ function draw() {
     if (commands[2].kind != RenderCommand::Kind::Gradient || commands[2].secondColor != 0xEEEEEE ||
         commands[2].alpha != 0.2 || commands[2].secondAlpha != 0.8) return 4;
     if (commands[3].kind != RenderCommand::Kind::Image || commands[3].textOrAsset != "icon.png") return 5;
-    if (commands[4].kind != RenderCommand::Kind::Text || commands[4].textOrAsset != "Dudu") return 6;
+    if (commands[4].kind != RenderCommand::Kind::Text || commands[4].textOrAsset != "Doodle") return 6;
     presentRenderCommands(services, commands);
     if (commands.size() || display.last.size() != 5) return 7;
     return 0;

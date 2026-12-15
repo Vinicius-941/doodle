@@ -44,11 +44,14 @@ function paint(focused, t) {
         if (j == index) {
             var a = 0.35
             if (focused) { a = 0.55 + 0.15 * sin(t * 5) }
+            if (focused && accent == 0xFFC400) { a = 1 }
             draw_rectangle(x, ly, w, row, accent, a * alpha)
         }
         var espaco = w - 8
         if (n > rows()) { espaco = w - 14 }   // deixa passar a barra de rolagem
-        draw_text(x + 4, ly + (row - size) / 2, string_shorten(items[j], espaco, size), size, color, alpha)
+        var tinta = color
+        if (focused && j == index && accent == 0xFFC400) { tinta = 0x08090A }
+        draw_text(x + 4, ly + (row - size) / 2, string_shorten(items[j], espaco, size), size, tinta, alpha)
     }
     if (n > rows()) {   // barra de rolagem
         var alturaBarra = max(4, h * rows() / n)

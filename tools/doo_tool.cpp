@@ -10,6 +10,10 @@
 #include <iterator>
 #include <iostream>
 #include <stdexcept>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -142,7 +146,7 @@ static int build(const fs::path& dir, const fs::path& output, const fs::path& ro
     return 0;
 }
 
-int main(int argc, char** argv) {
+static int runDooTool(int argc, char** argv) {
     try {
         const fs::path root = fs::u8path(DOODLE_ROOT);
         if (argc == 1 || std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h") {
@@ -160,3 +164,22 @@ int main(int argc, char** argv) {
         return 1;
     }
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** wideArgv) {
+    std::vector<std::string> utf8(argc);
+    std::vector<char*> argv(argc);
+    for (int i = 0; i < argc; ++i) {
+        const int size = WideCharToMultiByte(CP_UTF8, 0, wideArgv[i], -1, nullptr, 0, nullptr, nullptr);
+        if (size > 0) {
+            utf8[i].resize(size);
+            WideCharToMultiByte(CP_UTF8, 0, wideArgv[i], -1, utf8[i].data(), size, nullptr, nullptr);
+            utf8[i].resize(size - 1);
+        }
+        argv[i] = utf8[i].data();
+    }
+    return runDooTool(argc, argv.data());
+}
+#else
+int main(int argc, char** argv) { return runDooTool(argc, argv); }
+#endif

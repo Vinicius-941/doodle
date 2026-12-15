@@ -96,8 +96,12 @@ function teclado() {
             if (shift) { c = string_upper(c) }
             var tx = px + 4 + col * 16
             var ty = py + 20 + linha * 13
-            if (linha == ky && col == kx) { draw_rectangle(tx, ty, 15, 12, accent, 0.9) }
-            draw_text(tx + 7 - string_width(c, 10) / 2, ty + 1, c, 10, 0xFFFFFF)
+            var tinta = 0xFFFFFF
+            if (linha == ky && col == kx) {
+                draw_rectangle(tx, ty, 15, 12, accent, 0.9)
+                if (accent == 0xFFC400) { tinta = 0x08090A }
+            }
+            draw_text(tx + 7 - string_width(c, 10) / 2, ty + 1, c, 10, tinta)
         }
     }
     draw_text(px + 4, py + altura - 12, "A digita  X apaga  Y maiúscula  Start ok", 9, 0xD8DCE4, 0.9)
