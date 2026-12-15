@@ -1,6 +1,5 @@
 // SDL2/OpenGL Linux host. The Windows simulator remains a separate adapter.
-#define DOODLE_REAL_SOURCE_LIBRARY
-#include "../tests/real_source_host_test.cpp"
+#include "source_host_support.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -10,6 +9,7 @@
 #include "linux_audio.h"
 #include "linux_time.h"
 #include "../engine/local_catalog.h"
+#include "../engine/file_saves.h"
 #include "bytecode.h"
 #include "../sdk/physics.h"
 
@@ -20,9 +20,10 @@
 #include <unordered_map>
 #include <deque>
 
+namespace fs = std::filesystem;
+
 class LinuxInput final : public doodle::platform::Input {
 public:
-    explicit LinuxInput(bool trace = false) : trace(trace) {}
     void poll() override {
         previous = current;
         SDL_Event event;
@@ -33,12 +34,11 @@ public:
         }
     }
     bool held(Button b, unsigned = 0) const override { return isDown(key(b)); }
-    bool justPressed(Button b, unsigned = 0) const override { const bool pressed=isDown(key(b))&&!wasDown(key(b));if(trace&&pressed)std::cerr<<"smoke input="<<buttonNames[static_cast<std::size_t>(b)]<<"\n";return pressed; }
+    bool justPressed(Button b, unsigned = 0) const override { return isDown(key(b))&&!wasDown(key(b)); }
     doodle::platform::GamepadAxes axes(unsigned = 0) const override { return {}; }
     void vibrate(unsigned, double, double) override {}
     bool quit = false;
 private:
-    bool trace = false;
     static SDL_Keycode key(Button b) {
         switch (b) {
             case BTN_UP: return SDLK_UP; case BTN_DOWN: return SDLK_DOWN;
@@ -55,52 +55,6 @@ private:
     bool isDown(SDL_Keycode code) const { return current.count(code) != 0; }
     bool wasDown(SDL_Keycode code) const { return previous.count(code) != 0; }
     std::set<SDL_Keycode> current, previous;
-};
-
-class LinuxSaves final : public doodle::platform::Saves {
-public:
-    explicit LinuxSaves(fs::path path, bool trace = false) : file(std::move(path)), trace(trace) { load(); }
-    bool read(const std::string& ns, std::string& value) override {
-        auto it = values.find(ns); if (it == values.end()) return false; value = it->second; return true;
-    }
-    bool write(const std::string& ns, const std::string& value) override {
-        if(trace)std::cerr<<"smoke save_write="<<ns<<" bytes="<<value.size()<<"\n";
-        values[ns] = value; persist(); return true;
-    }
-    bool erase(const std::string& ns) override { const bool existed = values.erase(ns) != 0; persist(); return existed; }
-private:
-    fs::path file;
-    bool trace = false;
-    std::map<std::string, std::string> values;
-    void load() {
-        std::ifstream in(file, std::ios::binary);
-        std::string line;
-        if(!std::getline(in,line))return;
-        if(line!="DOODLE-SAVES-1") {
-            std::string ns=line,value;
-            while(std::getline(in,value)){values[ns]=value;if(!std::getline(in,ns))break;}
-            return;
-        }
-        while(std::getline(in,line)) {
-            std::istringstream lengths(line);std::size_t nameSize=0,valueSize=0;
-            if(!(lengths>>nameSize>>valueSize))break;
-            std::string ns(nameSize,'\0'),value(valueSize,'\0');
-            if(!in.read(ns.data(),static_cast<std::streamsize>(nameSize))||!in.read(value.data(),static_cast<std::streamsize>(valueSize)))break;
-            char separator=0;if(!in.get(separator)||separator!='\n')break;
-            values[ns]=std::move(value);
-        }
-    }
-    void persist() {
-        fs::create_directories(file.parent_path());
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        out << "DOODLE-SAVES-1\n";
-        for (const auto& entry : values) {
-            out << entry.first.size() << '\t' << entry.second.size() << '\n';
-            out.write(entry.first.data(), static_cast<std::streamsize>(entry.first.size()));
-            out.write(entry.second.data(), static_cast<std::streamsize>(entry.second.size()));
-            out.put('\n');
-        }
-    }
 };
 
 class LinuxNetwork final : public doodle::platform::Network {
@@ -233,17 +187,17 @@ int main(int argc, char** argv) {
         if(!window) throw std::runtime_error(SDL_GetError()); SDL_GLContext gl=SDL_GL_CreateContext(window); if(!gl) throw std::runtime_error(SDL_GetError()); SDL_GL_SetSwapInterval(0);
         GlWindowGuard windowGuard{window,gl};
 
-        auto firmwareFiles=sources(root/"firmware"); auto prefabs=sources(root/"sdk"/"prefabs");
+        auto firmwareFiles=doodle::simulator::sources(root/"firmware"); auto prefabs=doodle::simulator::sources(root/"sdk"/"prefabs");
         auto ids=installedGames(root); std::map<std::string,std::vector<SourceFile>> gameSource;
         std::vector<SourceFile> allBindings=firmwareFiles; allBindings.insert(allBindings.end(),prefabs.begin(),prefabs.end());
-        for(const auto& id:ids) { gameSource[id]=sources(root/"games"/id); allBindings.insert(allBindings.end(),gameSource[id].begin(),gameSource[id].end()); }
+        for(const auto& id:ids) { gameSource[id]=doodle::simulator::sources(root/"games"/id); allBindings.insert(allBindings.end(),gameSource[id].begin(),gameSource[id].end()); }
         doodle::RuntimeLifecycle lifecycle; auto currentContext=[&]{return lifecycle.session().current();};
         VM vm; std::map<std::string,std::shared_ptr<ObjectDef>> objects;
         auto savePath = smoke ? fs::temp_directory_path()/("doodle-linux-smoke-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".sav") : root/"saves"/"portable.sav";
-        MountedResources resources(root,currentContext); LinuxSaves saves(savePath,smoke); LinuxInput input(smoke); LinuxAudio audio(resources); LinuxTime time; LinuxNetwork network; LinuxSignatures signatures;
+        doodle::simulator::ContextResources resources(root,currentContext); doodle::platform::FileSaves saves(savePath); LinuxInput input; LinuxAudio audio(resources); LinuxTime time; LinuxNetwork network; LinuxSignatures signatures;
         LinuxDisplay display(window,currentContext,resources,root.string()); doodle::platform::Services services{resources,saves,input,display,audio,time,network,signatures};
         registerPhysics(vm);
-        registerHeadlessNatives(vm,allBindings,&objects);
+        doodle::simulator::registerHeadlessNatives(vm,allBindings,&objects);
         vm.addNative("game_list",[&ids](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>(); for(const auto& id:ids)a->push_back(Value(id)); return Value(a);});
         vm.addNative("game_title",[](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():toString(a[0]));});
         vm.addNative("store_busy",[](Instance&,std::vector<Value>&){return Value(false);});
@@ -265,7 +219,7 @@ int main(int argc, char** argv) {
         auto loadGame=[&](const std::string& id){
             const auto folder=root/"games"/id;
             if(fs::exists(folder/"main.doo")) return compileAll(gameSource[id],vm,false,prefabs);
-            if(fs::exists(folder/"jogo.doobc")) return loadBytecode(readText(folder/"jogo.doobc"),vm,false,(folder/"jogo.doobc").string());
+            if(fs::exists(folder/"jogo.doobc")) return loadBytecode(doodle::simulator::readText(folder/"jogo.doobc"),vm,false,(folder/"jogo.doobc").string());
             throw std::runtime_error("game has neither main.doo nor jogo.doobc: "+id);
         };
         auto rootFor=[&](const std::string& id,const std::vector<std::shared_ptr<ObjectDef>>& defs){
@@ -303,7 +257,7 @@ int main(int argc, char** argv) {
         vm.addNative("store_install",[&](Instance&,std::vector<Value>&a){
             if(a.empty())return Value(false);const std::string id=toString(a[0]);if(smoke)std::cerr<<"smoke store_install="<<id<<"\n";const auto*p=packageFor(id);if(!p)return Value(false);
             doodle::catalog::install(catalogRoot,root/"games",*p);
-            ids=installedGames(root);gameSource[id]=sources(root/"games"/id);registerHeadlessNatives(vm,gameSource[id],&objects);
+            ids=installedGames(root);gameSource[id]=doodle::simulator::sources(root/"games"/id);doodle::simulator::registerHeadlessNatives(vm,gameSource[id],&objects);
             auto defs=loadGame(id);rootNames[id]=rootFor(id,defs);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
         });
         vm.addNative("store_uninstall",[&](Instance&,std::vector<Value>&a){
@@ -365,7 +319,7 @@ int main(int argc, char** argv) {
         }
         if(smoke) {
             std::string quadradoSave, craftSave, firmwareSave;
-            LinuxSaves reloaded(savePath);
+            doodle::platform::FileSaves reloaded(savePath);
             const bool savedQuadrado=reloaded.read("game:quadrado",quadradoSave),savedCraft=reloaded.read("game:doo-craft",craftSave),savedFirmware=reloaded.read("firmware:sistema",firmwareSave);
             if(!sawQuadrado||!sawDooCraft||!saw3d||!sawStore||!sawInstalledLaunch||threeDCalls==0||terrainCalls==0||!savedQuadrado||!savedCraft||!savedFirmware) {
                 std::ostringstream error;error<<"SDL smoke missing flow: quadrado="<<sawQuadrado<<" doo-craft="<<sawDooCraft<<" test-3d="<<saw3d<<" store="<<sawStore<<" installed-launch="<<sawInstalledLaunch<<" mesh-calls="<<threeDCalls<<" terrain-calls="<<terrainCalls<<" saves="<<savedQuadrado<<","<<savedCraft<<","<<savedFirmware;
