@@ -1,7 +1,8 @@
 # Doodle
 
 Console experimental com linguagem própria (**Doo**, no formato da GML), compilador, máquina virtual,
-simulador para Windows, firmware e SDK para desenvolvimento de jogos.
+firmware e SDK para desenvolvimento de jogos. O host gráfico de produção usa SDL2/OpenGL no Windows e Linux;
+o simulador Win32 antigo permanece como alvo opcional de compatibilidade.
 O compilador, a VM e o simulador são implementados em C++; o firmware, os prefabs
 do SDK e os jogos são escritos em Doo.
 
@@ -12,8 +13,10 @@ para auxiliar na criação e evolução do código a partir de instruções em l
 
 ## Compilar e executar
 
-Requisitos: Windows, Visual Studio com as ferramentas de desenvolvimento C++
-e CMake 3.20 ou superior.
+Requisitos: CMake 3.20 ou superior, compilador C++17, SDL2, SDL2_image,
+SDL2_ttf, cURL, OpenSSL e OpenGL. No Windows, abra com Visual Studio e use o
+manifesto `vcpkg.json`; no Linux, instale as bibliotecas SDL2/OpenGL/cURL/OpenSSL
+da distribuição antes de configurar.
 
 ```powershell
 cmake -B build
@@ -55,7 +58,7 @@ usado na configuração do CMake.
 |---|---|
 | `doo-compiler/` | Compilador da linguagem Doo |
 | `vm-runtime/` | Máquina virtual e execução do bytecode |
-| `simulator/` | Simulador Windows: renderização OpenGL, input e áudio |
+| `simulator/` | Host SDL/OpenGL multiplataforma; adaptador Win32 opcional |
 | `firmware/` | Boot, menu e as telas do console, escritos em Doo |
 | `sdk/` | Física, modelos, áudio, saves e prefabs em Doo |
 | `games/` | Jogos: Quadrado, teste 3D e DooCraft |
@@ -115,23 +118,27 @@ do controle de versão.
 
 ## Host gráfico Linux
 
-Com SDL2, SDL2_image, SDL2_ttf e OpenGL instalados, compile e abra o mesmo
-firmware e os jogos numa janela SDL/OpenGL:
+O alvo `doodle` usa a mesma fonte SDL2/OpenGL nos dois sistemas. No Linux, com
+as bibliotecas SDL2, OpenGL, cURL e OpenSSL instaladas, compile e abra o console:
 
 ```sh
-cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_LINUX_HOST=ON
+cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_SDL_HOST=ON
 cmake --build build-linux --parallel
-./build-linux/doodle-linux --root .
+./build-linux/doodle --root .
 ```
 
-O smoke gráfico executado na CI usa Xvfb/Mesa, visita Quadrado, DooCraft e
-test-3d, testa o retorno ao firmware e instala/abre um pacote local de teste.
+No Windows, o mesmo alvo SDL é `build/Release/doodle.exe`; CMake usa as
+dependências do manifesto vcpkg e copia as DLLs necessárias ao lado do programa.
+`DOODLE_BUILD_LEGACY_WINDOWS_HOST=ON` adiciona o executável Win32 antigo sem
+torná-lo requisito do host SDL. A CI testa os dois builds e executa os pacotes
+extraídos; no Linux usa Xvfb/Mesa, visitando Quadrado, DooCraft e test-3d,
+retornando ao firmware e instalando/abrindo um pacote local de teste.
 
 Veja o [manual da linguagem Doo e do SDK](docs/manual.md) para as APIs,
 exemplos de uso e limitações atuais.
 
-Veja também o [plano do ecossistema](docs/ecossistema.md), que separa o que já está implementado
-da proposta de evolução para o emulador Windows e um futuro portátil.
+Veja também o [plano do ecossistema](docs/ecossistema.md), que distingue recursos implementados,
+arquitetura multiplataforma e etapas que ainda dependem de protótipos e medições.
 
 Para o fluxo de instalação sem rede a partir de uma pasta de catálogo, consulte
 [store-backend/README.md](store-backend/README.md).
