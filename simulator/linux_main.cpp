@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
                 else {e.type=SDL_KEYUP;e.key.keysym.sym=activeKey;SDL_PushEvent(&e);injected.pop_front();releasing=false;}
             }
             doodle::RuntimeLifecycle::FrameHooks h;
-            h.empty=[&]{return scene.empty();}; h.update=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"step");}; h.physics=[&]{physicsStep(vm,scene,time.frameDeltaSeconds()*simulationScale);}; h.draw=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
+            h.empty=[&]{return scene.empty();}; h.update=[&]{const auto frameSceneSize=scene.size();for(std::size_t n=0;n<frameSceneSize;++n)if(scene[n]->alive)vm.call(*scene[n],"step");}; h.physics=[&]{physicsStep(vm,scene,time.frameDeltaSeconds()*simulationScale);}; h.draw=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
             h.destroyDead=[&]{for(auto&i:scene)if(!i->alive)vm.call(*i,"destroy");}; h.rootAlive=[&]{return !scene.empty()&&scene.front()->alive;};
             h.removeDead=[&]{scene.erase(std::remove_if(scene.begin(),scene.end(),[](auto&i){return !i->alive;}),scene.end());};
             lifecycle.runFrame(h,true);
