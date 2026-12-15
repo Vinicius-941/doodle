@@ -22,6 +22,7 @@
 
 class LinuxInput final : public doodle::platform::Input {
 public:
+    explicit LinuxInput(bool trace = false) : trace(trace) {}
     void poll() override {
         previous = current;
         SDL_Event event;
@@ -32,11 +33,12 @@ public:
         }
     }
     bool held(Button b, unsigned = 0) const override { return isDown(key(b)); }
-    bool justPressed(Button b, unsigned = 0) const override { return isDown(key(b)) && !wasDown(key(b)); }
+    bool justPressed(Button b, unsigned = 0) const override { const bool pressed=isDown(key(b))&&!wasDown(key(b));if(trace&&pressed)std::cerr<<"smoke input="<<buttonNames[static_cast<std::size_t>(b)]<<"\n";return pressed; }
     doodle::platform::GamepadAxes axes(unsigned = 0) const override { return {}; }
     void vibrate(unsigned, double, double) override {}
     bool quit = false;
 private:
+    bool trace = false;
     static SDL_Keycode key(Button b) {
         switch (b) {
             case BTN_UP: return SDLK_UP; case BTN_DOWN: return SDLK_DOWN;
@@ -57,16 +59,18 @@ private:
 
 class LinuxSaves final : public doodle::platform::Saves {
 public:
-    explicit LinuxSaves(fs::path path) : file(std::move(path)) { load(); }
+    explicit LinuxSaves(fs::path path, bool trace = false) : file(std::move(path)), trace(trace) { load(); }
     bool read(const std::string& ns, std::string& value) override {
         auto it = values.find(ns); if (it == values.end()) return false; value = it->second; return true;
     }
     bool write(const std::string& ns, const std::string& value) override {
+        if(trace)std::cerr<<"smoke save_write="<<ns<<" bytes="<<value.size()<<"\n";
         values[ns] = value; persist(); return true;
     }
     bool erase(const std::string& ns) override { const bool existed = values.erase(ns) != 0; persist(); return existed; }
 private:
     fs::path file;
+    bool trace = false;
     std::map<std::string, std::string> values;
     void load() {
         std::ifstream in(file, std::ios::binary);
@@ -217,7 +221,7 @@ int main(int argc, char** argv) {
         doodle::RuntimeLifecycle lifecycle; auto currentContext=[&]{return lifecycle.session().current();};
         VM vm; std::map<std::string,std::shared_ptr<ObjectDef>> objects;
         auto savePath = smoke ? fs::temp_directory_path()/("doodle-linux-smoke-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".sav") : root/"saves"/"portable.sav";
-        MountedResources resources(root,currentContext); LinuxSaves saves(savePath); LinuxInput input; LinuxAudio audio(resources); LinuxTime time; LinuxNetwork network; LinuxSignatures signatures;
+        MountedResources resources(root,currentContext); LinuxSaves saves(savePath,smoke); LinuxInput input(smoke); LinuxAudio audio(resources); LinuxTime time; LinuxNetwork network; LinuxSignatures signatures;
         LinuxDisplay display(window,currentContext,resources,root.string()); doodle::platform::Services services{resources,saves,input,display,audio,time,network,signatures};
         registerPhysics(vm);
         registerHeadlessNatives(vm,allBindings,&objects);
