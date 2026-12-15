@@ -237,8 +237,6 @@ int main(int argc, char** argv) {
         doodle::platform::registerBasicAudioBindings(vm,audio);
         doodle::platform::registerAudioSourceBindings(vm,audioTracker);
         int launchRequests=0; doodle::registerSystemBindings(vm,currentContext,{[&](const std::string&id){++launchRequests;lifecycle.requestLaunch(id);return std::find(ids.begin(),ids.end(),id)!=ids.end();},[&]{lifecycle.requestHome();}});
-        auto fw=firmwareFiles; fw.insert(fw.end(),prefabs.begin(),prefabs.end()); auto firmware=compileAll(firmwareFiles,vm,true,prefabs);
-        for(auto&o:firmware)objects[o->name]=o; for(auto&o:compileAll(prefabs,vm,false))objects[o->name]=o;
         std::map<std::string,std::vector<std::shared_ptr<ObjectDef>>> compiled;
         std::map<std::string,std::string> rootNames;
         auto loadGame=[&](const std::string& id){
@@ -256,7 +254,6 @@ int main(int argc, char** argv) {
             }
             return defs.front()->name;
         };
-        for(const auto&id:ids){ auto compiledGame=loadGame(id);rootNames[id]=rootFor(id,compiledGame);for(auto&o:compiledGame){objects[o->name]=o;compiled[id].push_back(o);} }
         std::vector<doodle::catalog::Package> catalogPackages;
         const fs::path catalogRoot = !explicitCatalog.empty() ? explicitCatalog : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
         if (fs::exists(catalogRoot/"catalogo.txt")) catalogPackages = doodle::catalog::read(catalogRoot);
@@ -290,6 +287,9 @@ int main(int argc, char** argv) {
             if(a.empty())return Value(false);const auto id=toString(a[0]);if(!doodle::ProgramContext::validProgramId(id))return Value(false);auto d=root/"games"/id;if(!fs::is_regular_file(d/".loja"))return Value(false);
             std::error_code ec;fs::remove_all(d,ec);if(ec)return Value(false);ids=installedGames(root);return Value(true);
         });
+        auto fw=firmwareFiles; fw.insert(fw.end(),prefabs.begin(),prefabs.end()); auto firmware=compileAll(firmwareFiles,vm,true,prefabs);
+        for(auto&o:firmware)objects[o->name]=o; for(auto&o:compileAll(prefabs,vm,false))objects[o->name]=o;
+        for(const auto&id:ids){ auto compiledGame=loadGame(id);rootNames[id]=rootFor(id,compiledGame);for(auto&o:compiledGame){objects[o->name]=o;compiled[id].push_back(o);} }
         auto findRoot=[](const auto& defs,const std::string& name){for(auto&o:defs)if(o->name==name)return o;throw std::runtime_error("root object missing: "+name);};
         std::vector<std::shared_ptr<Instance>> scene; vm.scene=&scene;
         auto boot=[&]{simulationScale=1;scene.clear();auto o=vm.instantiate(findRoot(firmware,"Firmware"));scene.push_back(o);vm.call(*o,"create");}; boot();
