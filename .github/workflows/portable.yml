@@ -14,7 +14,7 @@ jobs:
       - name: Check the portable source boundary
         run: python3 scripts/check_portable_dependencies.py
       - name: Configure platform independent targets
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_SDL_HOST=OFF
       - name: Build VM, SDK, and headless runtime tests
         run: cmake --build build --parallel
       - name: Run portable tests, including real firmware and game sources

@@ -11,14 +11,20 @@ param([switch]$Fonte, [switch]$SemZip)
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent $PSScriptRoot
 $doodle = Join-Path $raiz "build\Release\doodle.exe"
+$compilador = Join-Path $raiz "build\Release\doo-tool.exe"
 $destino = Join-Path $raiz "dist\Doodle"
 
 if (-not (Test-Path $doodle)) { throw "compile antes: cmake --build build --config Release (falta $doodle)" }
+if (-not (Test-Path $compilador)) { throw "compile antes: cmake --build build --config Release (falta $compilador)" }
 
 if (Test-Path $destino) { Remove-Item $destino -Recurse -Force }
 New-Item -ItemType Directory $destino -Force | Out-Null
 
 Copy-Item $doodle $destino
+if ($IsWindows -or $env:OS -eq "Windows_NT") {
+    # vcpkg app-local deployment places SDL/cURL/OpenSSL runtime DLLs beside the executable.
+    Get-ChildItem (Split-Path -Parent $doodle) -Filter "*.dll" -File | Copy-Item -Destination $destino -Force
+}
 New-Item -ItemType Directory (Join-Path $destino "scripts") -Force | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "catalogo-local.ps1") (Join-Path $destino "scripts\catalogo-local.ps1")
 if (Test-Path (Join-Path $raiz "loja.pub")) { Copy-Item (Join-Path $raiz "loja.pub") $destino }
@@ -38,7 +44,7 @@ foreach ($pasta in Get-ChildItem (Join-Path $raiz "games") -Directory) {
     Copy-Item $pasta.FullName $alvo -Recurse
     Get-ChildItem $alvo -Recurse -File | Where-Object { $_.Extension -eq '.loja' } | Remove-Item
     if (-not $Fonte) {
-        $saida = & $doodle --build "games/$id" (Join-Path $alvo "jogo.doobc")
+        $saida = & $compilador --build "games/$id" (Join-Path $alvo "jogo.doobc") $raiz
         if ($LASTEXITCODE -ne 0) { throw "nao compilou $id`n$saida" }
         # extensao exata: o -Filter *.doo do Windows tambem pega jogo.doobc (pelo nome curto 8.3)
         Get-ChildItem $alvo -Recurse -File | Where-Object { $_.Extension -eq '.doo' } | Remove-Item

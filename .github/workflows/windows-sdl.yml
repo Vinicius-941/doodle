@@ -1,0 +1,34 @@
+name: Windows SDL production host
+
+on:
+  push:
+    branches: [main, codex/doodle-platform-separation-20261212]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-sdl:
+    runs-on: windows-latest
+    env:
+      VCPKG_INSTALLATION_ROOT: C:\vcpkg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure SDL production host
+        run: >-
+          cmake -S . -B build-sdl
+          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+          -DCMAKE_BUILD_TYPE=Release
+          -DDOODLE_BUILD_SDL_HOST=ON
+      - name: Build SDL console and portable tests
+        run: cmake --build build-sdl --config Release --parallel
+      - name: Verify app-local runtime DLLs
+        run: |
+          if (!(Test-Path .\build-sdl\Release\SDL2.dll)) { throw 'SDL2.dll missing beside doodle.exe' }
+          if (!(Test-Path .\build-sdl\Release\SDL2_image.dll)) { throw 'SDL2_image.dll missing beside doodle.exe' }
+          if (!(Test-Path .\build-sdl\Release\SDL2_ttf.dll)) { throw 'SDL2_ttf.dll missing beside doodle.exe' }
+      - name: Run portable tests
+        run: ctest --test-dir build-sdl -C Release --output-on-failure
+      - name: Check SDL console command line
+        run: .\build-sdl\Release\doodle.exe --help
