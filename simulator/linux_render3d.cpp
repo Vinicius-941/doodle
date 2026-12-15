@@ -2,8 +2,8 @@
 
 #include "../sdk/obj.h"
 
-#include <GL/gl.h>
 #include <SDL.h>
+#include <SDL_opengl.h>
 
 #include <algorithm>
 #include <cmath>
