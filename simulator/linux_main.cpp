@@ -16,6 +16,7 @@
 #include "../engine/local_catalog.h"
 #include "../engine/file_saves.h"
 #include "bytecode.h"
+#include "vm_memory.h"
 #include "../sdk/physics.h"
 
 #include <chrono>
@@ -213,6 +214,12 @@ int main(int argc, char** argv) {
             [&]{return simulationScale;},
             [&](double value){simulationScale=std::max(0.0,value);}};
         doodle::platform::registerRuntimeBindings(vm,currentContext,runtime);
+        vm.addNative("button_key",[](Instance&,std::vector<Value>&a){
+            if(a.empty()||!std::holds_alternative<double>(a[0]))throw std::runtime_error("button_key espera um botão");
+            const int index=static_cast<int>(std::get<double>(a[0]));if(index<0||index>=NBUTTONS)throw std::runtime_error("botão inválido");
+            static const SDL_Keycode keys[NBUTTONS]={SDLK_UP,SDLK_DOWN,SDLK_LEFT,SDLK_RIGHT,SDLK_z,SDLK_x,SDLK_a,SDLK_s,SDLK_q,SDLK_w,SDLK_RETURN,SDLK_BACKSPACE,SDLK_ESCAPE};
+            return Value(std::string(SDL_GetKeyName(keys[index])));
+        });
         doodle::platform::registerRenderBindings(vm,[&](const std::string& p){return display.assetExists(p);},[&](const doodle::platform::RenderCommand& c){display.draw(c);},[&](const std::string& s,double z){return display.measure(s,z);});
         doodle::linux_gl::Render3D renderer3d;
         renderer3d.registerBindings(vm,resources,currentContext,[&](const std::string& p){return display.loadTexture(p);},[&](const std::string&p,int&w,int&h,std::vector<std::uint32_t>&rgb){return display.loadPixels(p,w,h,rgb);});
@@ -288,10 +295,11 @@ int main(int argc, char** argv) {
                 else {e.type=SDL_KEYUP;e.key.keysym.sym=activeKey;SDL_PushEvent(&e);injected.pop_front();releasing=false;}
             }
             doodle::RuntimeLifecycle::FrameHooks h;
-            h.empty=[&]{return scene.empty();}; h.update=[&]{const auto frameSceneSize=scene.size();for(std::size_t n=0;n<frameSceneSize;++n)if(scene[n]->alive)vm.call(*scene[n],"step");}; h.physics=[&]{physicsStep(vm,scene,time.frameDeltaSeconds()*simulationScale);}; h.draw=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
+            h.empty=[&]{return scene.empty();}; h.alarms=[&]{tickAlarms(vm,scene);}; h.update=[&]{const auto frameSceneSize=scene.size();for(std::size_t n=0;n<frameSceneSize;++n)if(scene[n]->alive)vm.call(*scene[n],"step");}; h.physics=[&]{physicsStep(vm,scene,time.frameDeltaSeconds()*simulationScale);}; h.draw=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
             h.destroyDead=[&]{for(auto&i:scene)if(!i->alive)vm.call(*i,"destroy");}; h.rootAlive=[&]{return !scene.empty()&&scene.front()->alive;};
             h.removeDead=[&]{scene.erase(std::remove_if(scene.begin(),scene.end(),[](auto&i){return !i->alive;}),scene.end());};
-            lifecycle.runFrame(h,true);
+            h.enforceBudget=[&]{doodle::vm_memory::enforceGameBudget(scene);};
+            lifecycle.runFrame(h,simulationScale>0);
             audioTracker->update();
             if(!lifecycle.session().current().isFirmware() && input.justPressed(BTN_HOME)) lifecycle.requestHome();
             renderer3d.endFrame(); threeDCalls=std::max(threeDCalls,renderer3d.drawCalls());terrainCalls=std::max(terrainCalls,renderer3d.terrainDrawCalls());

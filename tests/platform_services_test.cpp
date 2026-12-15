@@ -97,6 +97,8 @@ var civilTime = ""
 var frame = 0
 var offset = 0
 var configured = false
+var rawSave = ""
+var buttonLabel = ""
 function run() {
     save_set("record", "42")
     score = save_get("record", "missing")
@@ -106,6 +108,8 @@ function run() {
     frame = delta_time()
     offset = system_clock_offset()
     configured = system_clock_config(-120, true, "2026-12-14 21:10")
+    rawSave = game_save_data("quadrado")
+    buttonLabel = button_name(btn_action_1)
 }
 )";
     auto probe = vm.instantiate(compile(source, "services.doo", vm, true));
@@ -118,6 +122,8 @@ function run() {
     if (std::get<double>(*probe->field("offset")) != -180) return 13;
     if (!truthy(*probe->field("configured")) || time.configuredOffset != -120 || !time.configuredManual ||
         time.configuredValue != "2026-12-14 21:10") return 14;
+    if (std::get<std::string>(*probe->field("rawSave")) != "score\t7") return 20;
+    if (std::get<std::string>(*probe->field("buttonLabel")) != "A") return 21;
     if (saves.dataByNamespace.count("firmware:sistema") != 1) return 15;
     if (saves.dataByNamespace.count("game:quadrado") != 1) return 16;
 

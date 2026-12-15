@@ -1840,7 +1840,6 @@ static void registerSdk() {
     vm.addNative("look_y", [](Instance&, Args& a) { return Value(lookY[player(a, 0)]); });
     vm.addNative("trigger_l", [](Instance&, Args& a) { return Value(gatilhoL[player(a, 0)]); });  // 0..1
     vm.addNative("trigger_r", [](Instance&, Args& a) { return Value(gatilhoR[player(a, 0)]); });
-    vm.addNative("button_name", [](Instance&, Args& a) { return Value(std::string(buttonNames[button(a)])); });
     vm.addNative("button_key", [](Instance&, Args& a) {  // que tecla do teclado faz esse botão, no idioma do Windows
         int vk = keyMap[button(a)];
         LONG lp = LONG(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) << 16);
@@ -1944,13 +1943,6 @@ static void registerSdk() {
             if (e.is_regular_file(ec)) total += (long long)e.file_size(ec);
         return Value((double)total);
     });
-    vm.addNative("game_save_data", [](Instance&, Args& a) {  // a game's raw save ("" = none)
-        std::string id = str(a, 0);
-        if (active != &firmware && id != active->id) throw std::runtime_error("um jogo só pode ler o próprio save");
-        std::error_code ec;
-        return Value(fs::exists(savePath(id), ec) ? readFile(savePath(id)) : std::string());
-    });
-
     // system: firmware only (enforced by the compiler)
     doodle::registerSystemBindings(vm, [] { return runtimeLifecycle.session().current(); }, {
         [](const std::string& id) {

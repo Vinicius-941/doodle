@@ -9,6 +9,7 @@
 #include <cmath>
 #include <functional>
 #include <stdexcept>
+#include <utility>
 
 namespace doodle::platform {
 
@@ -34,6 +35,12 @@ inline void registerRuntimeBindings(VM& vm, ProgramContextProvider currentContex
     vm.constants["btn_action_2"] = Value(double(BTN_ACTION_2));
     vm.constants["btn_action_3"] = Value(double(BTN_ACTION_3));
     vm.constants["btn_action_4"] = Value(double(BTN_ACTION_4));
+    vm.addNative("button_name", [](Instance&, std::vector<Value>& args) {
+        if (args.empty() || !std::holds_alternative<double>(args[0])) throw std::runtime_error("button_name espera um botão");
+        const auto index = static_cast<int>(std::get<double>(args[0]));
+        if (index < 0 || index >= NBUTTONS) throw std::runtime_error("botão inválido");
+        return Value(std::string(buttonNames[static_cast<std::size_t>(index)]));
+    });
     auto saveRead = [saves, currentContext]() {
         const std::string saveNamespace = currentContext().saveNamespace();
         std::string serialized;
@@ -54,6 +61,18 @@ inline void registerRuntimeBindings(VM& vm, ProgramContextProvider currentContex
         if (!saves->write(currentContext().saveNamespace(), encodeSave(values)))
             throw std::runtime_error("não foi possível gravar o save");
         return Value();
+    });
+    vm.addNative("game_save_data", [saves, currentContext](Instance&, std::vector<Value>& args) {
+        if (args.empty() || !std::holds_alternative<std::string>(args[0]))
+            throw std::runtime_error("game_save_data espera o id do jogo");
+        const auto& id = std::get<std::string>(args[0]);
+        if (!ProgramContext::validProgramId(id)) throw std::runtime_error("id de jogo inválido");
+        const auto context = currentContext();
+        if (!context.isFirmware() && id != context.id())
+            throw std::runtime_error("um jogo só pode ler o próprio save");
+        std::string serialized;
+        if (!saves->read(ProgramContext::game(id).saveNamespace(), serialized)) return Value(std::string());
+        return Value(std::move(serialized));
     });
     vm.addNative("button_check", [input](Instance&, std::vector<Value>& args) {
         if (args.empty() || !std::holds_alternative<double>(args[0])) throw std::runtime_error("button_check espera um botão");

@@ -39,6 +39,11 @@ int main() {
                 "ordem ou orçamento do frame de jogo incorreto");
 
         phases.clear();
+        require(runtime.runFrame(hooks, false) == doodle::FrameResult::Running, "frame pausado do jogo falhou");
+        require(phases == std::vector<std::string>({"update", "physics", "draw", "destroy", "remove", "budget"}),
+                "frame pausado deve pausar alarmes e manter o orçamento ativo");
+
+        phases.clear();
         rootAlive = false;
         require(runtime.runFrame(hooks, true) == doodle::FrameResult::RootDestroyed, "raiz destruída não detectada");
         require(phases == std::vector<std::string>({"alarms", "update", "physics", "draw", "destroy"}),
