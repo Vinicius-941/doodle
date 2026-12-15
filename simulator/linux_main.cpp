@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
         auto transitionHome=[&]{boot();};
         std::deque<SDL_Keycode> injected; bool releasing=false; SDL_Keycode activeKey=SDLK_UNKNOWN;
         auto tap=[&](SDL_Keycode key){injected.push_back(key);};
-        int stage=0, stageFrames=0; bool sawQuadrado=false,sawDooCraft=false,saw3d=false,sawStore=false,sawInstalledLaunch=false; std::size_t threeDCalls=0,terrainCalls=0;
+        int stage=0, stageFrames=0; bool sawQuadrado=false,sawDooCraft=false,saw3d=false,sawStore=false,sawInstalledLaunch=false,quadradoActionSent=false; std::size_t threeDCalls=0,terrainCalls=0;
         while(!input.quit) {
             input.poll(); time.nextFrame(); display.resize(); display.begin(); renderer3d.beginFrame(time.monotonicSeconds());
             if(smoke && !injected.empty()) {
@@ -324,7 +324,7 @@ int main(int argc, char** argv) {
                 if(lojaOnScreen) sawStore=true;
                 ++stageFrames;
                 if(stage==0 && stageFrames>240){tap(SDLK_z);stage=1;stageFrames=0;}
-                else if(stage==1 && activeId=="quadrado" && stageFrames==2){tap(SDLK_z);}
+                else if(stage==1 && activeId=="quadrado" && !quadradoActionSent && stageFrames>5){tap(SDLK_z);quadradoActionSent=true;}
                 else if(stage==1 && activeId=="quadrado" && stageFrames>55){tap(SDLK_ESCAPE);stage=2;stageFrames=0;}
                 else if(stage==2 && lifecycle.session().current().isFirmware() && stageFrames>240){tap(SDLK_DOWN);tap(SDLK_z);stage=3;stageFrames=0;}
                 else if(stage==3 && activeId=="doo-craft" && stageFrames>55){tap(SDLK_ESCAPE);stage=4;stageFrames=0;}
