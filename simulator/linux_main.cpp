@@ -74,13 +74,32 @@ private:
     std::map<std::string, std::string> values;
     void load() {
         std::ifstream in(file, std::ios::binary);
-        std::string ns, value;
-        while (std::getline(in, ns) && std::getline(in, value)) values[ns] = value;
+        std::string line;
+        if(!std::getline(in,line))return;
+        if(line!="DOODLE-SAVES-1") {
+            std::string ns=line,value;
+            while(std::getline(in,value)){values[ns]=value;if(!std::getline(in,ns))break;}
+            return;
+        }
+        while(std::getline(in,line)) {
+            std::istringstream lengths(line);std::size_t nameSize=0,valueSize=0;
+            if(!(lengths>>nameSize>>valueSize))break;
+            std::string ns(nameSize,'\0'),value(valueSize,'\0');
+            if(!in.read(ns.data(),static_cast<std::streamsize>(nameSize))||!in.read(value.data(),static_cast<std::streamsize>(valueSize)))break;
+            char separator=0;if(!in.get(separator)||separator!='\n')break;
+            values[ns]=std::move(value);
+        }
     }
     void persist() {
         fs::create_directories(file.parent_path());
         std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        for (const auto& entry : values) out << entry.first << '\n' << entry.second << '\n';
+        out << "DOODLE-SAVES-1\n";
+        for (const auto& entry : values) {
+            out << entry.first.size() << '\t' << entry.second.size() << '\n';
+            out.write(entry.first.data(), static_cast<std::streamsize>(entry.first.size()));
+            out.write(entry.second.data(), static_cast<std::streamsize>(entry.second.size()));
+            out.put('\n');
+        }
     }
 };
 
