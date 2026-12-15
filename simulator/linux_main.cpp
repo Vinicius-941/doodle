@@ -343,8 +343,11 @@ int main(int argc, char** argv) {
         if(smoke) {
             std::string quadradoSave, craftSave, firmwareSave;
             LinuxSaves reloaded(savePath);
-            if(!sawQuadrado||!sawDooCraft||!saw3d||!sawStore||!sawInstalledLaunch||threeDCalls==0||terrainCalls==0||!reloaded.read("game:quadrado",quadradoSave)||!reloaded.read("game:doo-craft",craftSave)||!reloaded.read("firmware:sistema",firmwareSave))
-                throw std::runtime_error("SDL smoke missing one or more real game/save/store flows");
+            const bool savedQuadrado=reloaded.read("game:quadrado",quadradoSave),savedCraft=reloaded.read("game:doo-craft",craftSave),savedFirmware=reloaded.read("firmware:sistema",firmwareSave);
+            if(!sawQuadrado||!sawDooCraft||!saw3d||!sawStore||!sawInstalledLaunch||threeDCalls==0||terrainCalls==0||!savedQuadrado||!savedCraft||!savedFirmware) {
+                std::ostringstream error;error<<"SDL smoke missing flow: quadrado="<<sawQuadrado<<" doo-craft="<<sawDooCraft<<" test-3d="<<saw3d<<" store="<<sawStore<<" installed-launch="<<sawInstalledLaunch<<" mesh-calls="<<threeDCalls<<" terrain-calls="<<terrainCalls<<" saves="<<savedQuadrado<<","<<savedCraft<<","<<savedFirmware;
+                throw std::runtime_error(error.str());
+            }
             std::cout<<"ok SDL/OpenGL lifecycle=firmware>quadrado>doo-craft>test-3d>firmware store=local-install-and-launch saves=firmware,quadrado,doo-craft draw_mesh_calls="<<threeDCalls<<" terrain_calls="<<terrainCalls<<"\n";
         }
         return 0;
