@@ -1,5 +1,10 @@
 // SDL2/OpenGL Linux host. The Windows simulator remains a separate adapter.
 #include "source_host_support.h"
+#include "../engine/platform_bindings.h"
+#include "../engine/render_bindings.h"
+#include "../engine/audio_bindings.h"
+#include "../engine/system_bindings.h"
+#include "../engine/runtime_lifecycle.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -19,6 +24,7 @@
 #include <sstream>
 #include <unordered_map>
 #include <deque>
+#include <iostream>
 
 namespace fs = std::filesystem;
 
