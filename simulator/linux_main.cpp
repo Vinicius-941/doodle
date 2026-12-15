@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
         vm.addNative("store_ready",[](Instance&,std::vector<Value>&){return Value(true);});
         vm.addNative("store_error",[&](Instance&,std::vector<Value>&){return Value(catalogPackages.empty()?std::string("catálogo local vazio (catalogo/catalogo.txt)"):std::string());});
         vm.addNative("store_progress",[](Instance&,std::vector<Value>&){return Value(0.0);});
-        vm.addNative("store_available",[&](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>();for(const auto&p:catalogPackages)if(!fs::exists(root/"games"/p.id))a->push_back(Value(p.id));return Value(a);});
+        vm.addNative("store_available",[&](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>();for(const auto&p:catalogPackages)if(!fs::exists(root/"games"/p.id))a->push_back(Value(p.id));if(smoke)std::cout<<"smoke store_available="<<a->size()<<" catalog="<<catalogPackages.size()<<"\n";return Value(a);});
         vm.addNative("game_installed",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&fs::is_directory(root/"games"/toString(a[0])));});
         vm.addNative("store_can_uninstall",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(false);auto d=root/"games"/toString(a[0]);return Value(fs::is_regular_file(d/".loja"));});
         vm.addNative("store_title",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(std::string());auto p=packageFor(toString(a[0]));return Value(p&&!p->title.empty()?p->title:toString(a[0]));});
@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
         vm.addNative("store_icon",[](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():"catalogo/"+toString(a[0])+"/icon.png");});
         vm.addNative("store_size",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):nullptr;return Value(double(p?p->size:0));});
         vm.addNative("store_install",[&](Instance&,std::vector<Value>&a){
-            if(a.empty())return Value(false);const std::string id=toString(a[0]);const auto*p=packageFor(id);if(!p)return Value(false);
+            if(a.empty())return Value(false);const std::string id=toString(a[0]);if(smoke)std::cout<<"smoke store_install="<<id<<"\n";const auto*p=packageFor(id);if(!p)return Value(false);
             doodle::catalog::install(catalogRoot,root/"games",*p);
             ids=installedGames(root);gameSource[id]=sources(root/"games"/id);registerHeadlessNatives(vm,gameSource[id],&objects);
             auto defs=loadGame(id);rootNames[id]=rootFor(id,defs);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
