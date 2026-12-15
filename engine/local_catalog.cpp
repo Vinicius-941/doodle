@@ -6,6 +6,7 @@
 #include <set>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 namespace doodle::catalog {
 namespace fs = std::filesystem;
@@ -75,5 +76,66 @@ void install(const fs::path& root,const fs::path& games,const Package& p) {
         {std::ofstream marker(stage/".loja",std::ios::binary);marker<<"catalogo local\n";if(!marker)throw std::runtime_error("falha ao gravar marcador");}
         fs::rename(stage,final);
     } catch(...) {std::error_code ec;fs::remove_all(stage,ec);throw;}
+}
+
+LocalCatalog::LocalCatalog(fs::path catalogRoot, fs::path gamesRoot)
+    : catalogRoot_(std::move(catalogRoot)), gamesRoot_(std::move(gamesRoot)) {}
+
+bool LocalCatalog::refresh() {
+    packages_.clear();
+    std::error_code ec;
+    if (!fs::is_regular_file(catalogRoot_ / "catalogo.txt", ec) || ec) return false;
+    packages_ = read(catalogRoot_);
+    return true;
+}
+
+const Package* LocalCatalog::find(const std::string& id) const {
+    if (!validId(id)) return nullptr;
+    auto it = std::find_if(packages_.begin(), packages_.end(), [&](const Package& p) { return p.id == id; });
+    return it == packages_.end() ? nullptr : &*it;
+}
+
+bool LocalCatalog::installed(const std::string& id) const {
+    if (!validId(id)) return false;
+    std::error_code ec;
+    return fs::is_directory(gamesRoot_ / id, ec) && !ec;
+}
+
+bool LocalCatalog::canUninstall(const std::string& id) const {
+    if (!validId(id)) return false;
+    std::error_code ec;
+    return fs::is_regular_file(gamesRoot_ / id / ".loja", ec) && !ec;
+}
+
+bool LocalCatalog::install(const std::string& id) const {
+    const auto* package = find(id);
+    if (!package) return false;
+    doodle::catalog::install(catalogRoot_, gamesRoot_, *package);
+    return true;
+}
+
+bool LocalCatalog::uninstall(const std::string& id) const {
+    if (!canUninstall(id)) return false;
+    std::error_code ec;
+    fs::remove_all(gamesRoot_ / id, ec);
+    return !ec;
+}
+
+std::uint64_t LocalCatalog::installedBytes(const std::string& id) const {
+    if (!installed(id)) return 0;
+    std::uint64_t bytes = 0;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(gamesRoot_ / id, fs::directory_options::skip_permission_denied, ec), end;
+         it != end; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        const auto status = it->symlink_status(ec);
+        if (ec) { ec.clear(); continue; }
+        if (!fs::is_regular_file(status)) continue;
+        const auto size = it->file_size(ec);
+        if (ec) { ec.clear(); continue; }
+        if (size > UINT64_MAX - bytes) return UINT64_MAX;
+        bytes += size;
+    }
+    return bytes;
 }
 }

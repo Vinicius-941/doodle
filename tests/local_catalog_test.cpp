@@ -29,13 +29,20 @@ int main() {
     { std::ofstream file(base / "catalog" / "quadrado" / "main.doo", std::ios::binary); file << "abc"; }
     { std::ofstream file(base / "catalog" / "catalogo.txt"); file << "jogo\tquadrado\narquivo\tmain.doo\t3\n"; }
 
-    auto fromDisk = doodle::catalog::read(base / "catalog");
-    doodle::catalog::install(base / "catalog", base / "games", fromDisk[0]);
+    doodle::catalog::LocalCatalog catalog(base / "catalog", base / "games");
+    require(catalog.refresh() && catalog.packages().size() == 1, "serviço de catálogo não atualizou a lista local");
+    require(catalog.find("quadrado") != nullptr && catalog.find("../escape") == nullptr, "busca de pacote não validou o id");
+    require(catalog.installed("quadrado") == false && catalog.installed("../escape") == false, "detecção de instalação aceitou id inválido");
+    require(catalog.install("quadrado"), "serviço de catálogo não instalou o pacote");
     require(fs::exists(base / "games" / "quadrado" / "main.doo") && fs::exists(base / "games" / "quadrado" / ".loja"),
             "instalação local não criou os arquivos e marcador esperados");
+    require(catalog.installed("quadrado") && catalog.canUninstall("quadrado"), "estado da instalação local não foi reconhecido");
+    require(catalog.installedBytes("quadrado") == 18, "tamanho instalado não inclui main.doo e marcador");
     bool duplicateRejected = false;
-    try { doodle::catalog::install(base / "catalog", base / "games", fromDisk[0]); } catch (...) { duplicateRejected = true; }
+    try { catalog.install("quadrado"); } catch (...) { duplicateRejected = true; }
     require(duplicateRejected, "instalação existente foi sobrescrita");
+    require(catalog.uninstall("quadrado") && !catalog.installed("quadrado"), "desinstalação gerenciada falhou");
+    require(!catalog.uninstall("quadrado"), "desinstalação de jogo ausente deveria falhar");
     fs::remove_all(base, ec);
     std::cout << "portable local catalog ok\n";
 }

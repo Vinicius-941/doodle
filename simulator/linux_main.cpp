@@ -237,38 +237,37 @@ int main(int argc, char** argv) {
             }
             return defs.front()->name;
         };
-        std::vector<doodle::catalog::Package> catalogPackages;
         const fs::path catalogRoot = !explicitCatalog.empty() ? explicitCatalog : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
-        if (fs::exists(catalogRoot/"catalogo.txt")) catalogPackages = doodle::catalog::read(catalogRoot);
-        auto packageFor=[&](const std::string& id)->const doodle::catalog::Package* { for(const auto& p:catalogPackages)if(p.id==id)return &p; return nullptr; };
+        doodle::catalog::LocalCatalog localCatalog(catalogRoot, root/"games");
+        localCatalog.refresh();
+        auto packageFor=[&](const std::string& id){ return localCatalog.find(id); };
         vm.addNative("game_title",[&](Instance&,std::vector<Value>&a){
             if(a.empty())return Value(std::string());const auto id=toString(a[0]);if(auto p=packageFor(id);p&&!p->title.empty())return Value(p->title);
             if(id=="quadrado")return Value(std::string("Quadrado"));if(id=="doo-craft")return Value(std::string("Doo-Craft"));if(id=="test-3d")return Value(std::string("Vale das Moedas"));return Value(id);
         });
         vm.addNative("store_default_url",[](Instance&,std::vector<Value>&){return Value(std::string("local://catalogo"));});
         vm.addNative("store_set_url",[](Instance&,std::vector<Value>&){return Value(true);});
-        vm.addNative("store_refresh",[](Instance&,std::vector<Value>&){return Value(true);});
+        vm.addNative("store_refresh",[&](Instance&,std::vector<Value>&){return Value(localCatalog.refresh());});
         vm.addNative("store_busy",[](Instance&,std::vector<Value>&){return Value(false);});
         vm.addNative("store_ready",[](Instance&,std::vector<Value>&){return Value(true);});
-        vm.addNative("store_error",[&](Instance&,std::vector<Value>&){return Value(catalogPackages.empty()?std::string("catálogo local vazio (catalogo/catalogo.txt)"):std::string());});
+        vm.addNative("store_error",[&](Instance&,std::vector<Value>&){return Value(localCatalog.packages().empty()?std::string("catálogo local vazio (catalogo/catalogo.txt)"):std::string());});
         vm.addNative("store_progress",[](Instance&,std::vector<Value>&){return Value(0.0);});
-        vm.addNative("store_available",[&](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>();for(const auto&p:catalogPackages)if(!fs::exists(root/"games"/p.id))a->push_back(Value(p.id));if(smoke)std::cerr<<"smoke store_available="<<a->size()<<" catalog="<<catalogPackages.size()<<"\n";return Value(a);});
-        vm.addNative("game_installed",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&fs::is_directory(root/"games"/toString(a[0])));});
-        vm.addNative("store_can_uninstall",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(false);auto d=root/"games"/toString(a[0]);return Value(fs::is_regular_file(d/".loja"));});
+        vm.addNative("store_available",[&](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>();for(const auto&p:localCatalog.packages())if(!localCatalog.installed(p.id))a->push_back(Value(p.id));if(smoke)std::cerr<<"smoke store_available="<<a->size()<<" catalog="<<localCatalog.packages().size()<<"\n";return Value(a);});
+        vm.addNative("game_installed",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&localCatalog.installed(toString(a[0])));});
+        vm.addNative("store_can_uninstall",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&localCatalog.canUninstall(toString(a[0])));});
         vm.addNative("store_title",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(std::string());auto p=packageFor(toString(a[0]));return Value(p&&!p->title.empty()?p->title:toString(a[0]));});
         vm.addNative("store_info",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(std::string());auto p=packageFor(toString(a[0]));return Value(p?p->info:std::string("Instalado localmente"));});
         vm.addNative("game_info",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):nullptr;return Value(p?p->info:std::string("Jogo instalado"));});
         vm.addNative("store_icon",[](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():"catalogo/"+toString(a[0])+"/icon.png");});
         vm.addNative("store_size",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):nullptr;return Value(double(p?p->size:0));});
+        vm.addNative("game_size",[&](Instance&,std::vector<Value>&a){return Value(double(a.empty()?0:localCatalog.installedBytes(toString(a[0]))));});
         vm.addNative("store_install",[&](Instance&,std::vector<Value>&a){
-            if(a.empty())return Value(false);const std::string id=toString(a[0]);if(smoke)std::cerr<<"smoke store_install="<<id<<"\n";const auto*p=packageFor(id);if(!p)return Value(false);
-            doodle::catalog::install(catalogRoot,root/"games",*p);
+            if(a.empty())return Value(false);const std::string id=toString(a[0]);if(smoke)std::cerr<<"smoke store_install="<<id<<"\n";if(!localCatalog.install(id))return Value(false);
             ids=installedGames(root);gameSource[id]=doodle::simulator::sources(root/"games"/id);doodle::simulator::registerHeadlessNatives(vm,gameSource[id],&objects);
             auto defs=loadGame(id);rootNames[id]=rootFor(id,defs);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
         });
         vm.addNative("store_uninstall",[&](Instance&,std::vector<Value>&a){
-            if(a.empty())return Value(false);const auto id=toString(a[0]);if(!doodle::ProgramContext::validProgramId(id))return Value(false);auto d=root/"games"/id;if(!fs::is_regular_file(d/".loja"))return Value(false);
-            std::error_code ec;fs::remove_all(d,ec);if(ec)return Value(false);ids=installedGames(root);return Value(true);
+            if(a.empty())return Value(false);const auto id=toString(a[0]);if(!localCatalog.uninstall(id))return Value(false);ids=installedGames(root);return Value(true);
         });
         auto fw=firmwareFiles; fw.insert(fw.end(),prefabs.begin(),prefabs.end()); auto firmware=compileAll(firmwareFiles,vm,true,prefabs);
         for(auto&o:firmware)objects[o->name]=o; for(auto&o:compileAll(prefabs,vm,false))objects[o->name]=o;

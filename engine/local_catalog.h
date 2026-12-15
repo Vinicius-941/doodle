@@ -23,4 +23,23 @@ std::vector<Package> read(const std::filesystem::path& catalogRoot);
 void install(const std::filesystem::path& catalogRoot,
              const std::filesystem::path& gamesRoot,
              const Package& package);
+
+// Synchronous offline catalog and installed-game policy shared by hosts.
+class LocalCatalog {
+public:
+    LocalCatalog(std::filesystem::path catalogRoot, std::filesystem::path gamesRoot);
+
+    bool refresh();
+    const std::vector<Package>& packages() const { return packages_; }
+    const Package* find(const std::string& id) const;
+    bool installed(const std::string& id) const;
+    bool canUninstall(const std::string& id) const;
+    bool install(const std::string& id) const;
+    bool uninstall(const std::string& id) const;
+    std::uint64_t installedBytes(const std::string& id) const;
+
+private:
+    std::filesystem::path catalogRoot_, gamesRoot_;
+    std::vector<Package> packages_;
+};
 }
