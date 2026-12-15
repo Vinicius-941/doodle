@@ -25,6 +25,13 @@ jobs:
         run: xvfb-run -a env SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 ./build-linux/doodle --root . --catalog build-linux/local-catalog --smoke
       - name: Package Linux console
         run: bash scripts/empacotar-linux.sh build-linux
+      - name: Run extracted Linux package with the local smoke catalog
+        run: |
+          mkdir -p build-linux/unpacked
+          tar -xzf dist/Doodle-Linux.tar.gz -C build-linux/unpacked
+          xvfb-run -a env SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 \
+            build-linux/unpacked/Doodle-Linux/doodle --root "$(pwd)/build-linux/unpacked/Doodle-Linux" \
+            --catalog "$(pwd)/build-linux/local-catalog" --smoke
       - uses: actions/upload-artifact@v4
         with:
           name: Doodle-Linux

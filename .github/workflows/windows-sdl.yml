@@ -39,6 +39,13 @@ jobs:
           .\build\Release\doodle.exe --root . --catalog build/local-catalog --smoke
       - name: Package Windows console with app-local DLLs
         run: .\scripts\empacotar.ps1
+      - name: Run extracted Windows package with the local smoke catalog
+        run: |
+          Expand-Archive -Path dist\Doodle.zip -DestinationPath build\unpacked
+          $package = (Resolve-Path build\unpacked\Doodle).Path
+          $catalog = (Resolve-Path build\local-catalog).Path
+          $env:SDL_AUDIODRIVER = 'dummy'
+          & "$package\doodle.exe" --root $package --catalog $catalog --smoke
       - uses: actions/upload-artifact@v4
         with:
           name: Doodle-Windows
