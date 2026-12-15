@@ -260,6 +260,8 @@ int main(int argc, char** argv) {
         if (executableBase) SDL_free(executableBase);
         fs::path explicitCatalog; bool smoke = false;
         for (int i=1;i<argc;++i) { std::string a=argv[i]; if (a=="--root" && i+1<argc) root=fs::u8path(argv[++i]); else if(a=="--catalog"&&i+1<argc) explicitCatalog=fs::u8path(argv[++i]); else if(a=="--smoke") smoke=true; else if(a=="--help") { std::cout<<"doodle [--root PATH] [--catalog PATH] [--smoke]\nKeyboard: arrows, Z/X/A/S, Enter, Backspace, Esc=HOME.\nGamepads: up to two SDL-compatible controllers (D-pad, A/B/X/Y, Start/Back/Guide).\n"; return 0; } else throw std::invalid_argument("unknown argument: "+a); }
+        root = fs::absolute(root).lexically_normal();
+        if (!explicitCatalog.empty() && explicitCatalog.is_relative()) explicitCatalog = root / explicitCatalog;
         if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|SDL_INIT_GAMECONTROLLER)!=0) throw std::runtime_error(SDL_GetError());
         if (SDL_InitSubSystem(SDL_INIT_AUDIO)!=0) std::cerr<<"audio device unavailable: "<<SDL_GetError()<<"\n";
         SdlGuard sdlGuard;
