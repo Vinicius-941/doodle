@@ -175,7 +175,7 @@ add_test(NAME local_catalog_test COMMAND local_catalog_test)
 if(DOODLE_BUILD_SDL_HOST)
   add_executable(sdl_store_test tests/sdl_store_test.cpp simulator/sdl_store.cpp)
   target_link_libraries(sdl_store_test PRIVATE doodle_catalog)
-  target_include_directories(sdl_store_test PRIVATE simulator engine sdk)
+  target_include_directories(sdl_store_test PRIVATE simulator engine sdk vm-runtime)
   add_test(NAME sdl_store_test COMMAND sdl_store_test)
 
   add_executable(openssl_signatures_test tests/openssl_signatures_test.cpp simulator/openssl_signatures.cpp)
