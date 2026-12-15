@@ -35,11 +35,11 @@ int main() {
     OfflineNetwork network;
     RejectingVerifier signatures;
     doodle::simulator::SdlStore store(doodle::local_file::uriFromPath(base / "catalog"),
-                                     base / "games", base / "cache", base / "loja.pub", network, signatures);
+                                     base / "games", base / "cache" / "loja-download", base / "loja.pub", network, signatures);
     if (!store.refresh()) throw std::runtime_error("refresh did not start");
     store.wait();
     if (!store.ready() || store.busy() || !store.error().empty() || store.packages().size() != 1 ||
-        store.iconPath("demo") != "cache/icons/demo.png")
+        store.iconPath("demo") != "cache/loja-download/icons/demo.png")
         throw std::runtime_error("local catalog refresh failed");
     if (!store.install("demo")) throw std::runtime_error("install did not start");
     store.wait();
