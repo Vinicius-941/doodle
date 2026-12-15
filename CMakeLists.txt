@@ -58,6 +58,11 @@ target_link_libraries(runtime_lifecycle_test PRIVATE sdk)
 target_include_directories(runtime_lifecycle_test PRIVATE engine)
 add_test(NAME runtime_lifecycle_test COMMAND runtime_lifecycle_test)
 
+add_executable(installed_games_test tests/installed_games_test.cpp)
+target_link_libraries(installed_games_test PRIVATE doo)
+target_include_directories(installed_games_test PRIVATE engine)
+add_test(NAME installed_games_test COMMAND installed_games_test)
+
 # Offline file:// reader used by the Windows store adapter; this test has no network dependency.
 add_executable(local_file_test tests/local_file_test.cpp)
 target_include_directories(local_file_test PRIVATE simulator)

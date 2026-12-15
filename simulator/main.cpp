@@ -45,6 +45,7 @@
 #include "save_store.h"
 #include "platform_bindings.h"
 #include "local_catalog.h"
+#include "installed_games.h"
 #include "local_file.h"
 #include "net.h"
 #include "obj.h"
@@ -837,12 +838,7 @@ static bool isGame(const fs::path& dir) {
 }
 
 static std::vector<std::string> installedGames() {
-    std::vector<std::string> ids;
-    std::error_code ec;
-    for (auto& e : fs::directory_iterator(root / "games", ec))
-        if (isGame(e.path()) && e.path().extension() != ".parcial")  // pula download pela metade
-            ids.push_back(e.path().filename().u8string());
-    return ids;
+    return doodle::scanInstalledGames(root / "games");
 }
 
 static std::vector<SourceFile> dooFiles(const std::string& dir) {

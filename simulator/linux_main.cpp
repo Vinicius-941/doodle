@@ -5,6 +5,7 @@
 #include "../engine/audio_bindings.h"
 #include "../engine/system_bindings.h"
 #include "../engine/runtime_lifecycle.h"
+#include "../engine/installed_games.h"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -174,12 +175,7 @@ private:
 };
 
 static std::vector<std::string> installedGames(const fs::path& root) {
-    std::vector<std::string> ids;
-    for (const auto& e : fs::directory_iterator(root / "games")) if (e.is_directory()) ids.push_back(e.path().filename().string());
-        std::sort(ids.begin(), ids.end());
-        auto q = std::find(ids.begin(), ids.end(), "quadrado");
-        if (q != ids.end()) std::rotate(ids.begin(), q, q + 1);
-        return ids;
+    return doodle::scanInstalledGames(root / "games", true);
 }
 
 int main(int argc, char** argv) {
