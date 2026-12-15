@@ -96,7 +96,21 @@ bool SdlStore::refresh() {
     { std::lock_guard<std::mutex> lock(mutex_); ready_ = false; }
     return start([this] {
         auto parsed = catalog::parse(get("catalogo.txt", 1024 * 1024));
-        { std::lock_guard<std::mutex> lock(mutex_); packages_ = std::move(parsed); ready_ = true; }
+        { std::lock_guard<std::mutex> lock(mutex_); packages_ = parsed; ready_ = true; }
+        std::error_code ec;
+        fs::create_directories(cacheRoot_ / "icons", ec);
+        if (!ec) for (const auto& package : parsed) {
+            auto icon = std::find_if(package.files.begin(), package.files.end(), [](const auto& file) { return file.path == "icon.png"; });
+            if (icon == package.files.end() || icon->size > 256 * 1024) continue;
+            const auto destination = cacheRoot_ / "icons" / (package.id + ".png");
+            if (hasFile(destination)) continue;
+            try {
+                const auto bytes = get(package.id + "/icon.png", 256 * 1024);
+                std::ofstream out(destination, std::ios::binary | std::ios::trunc);
+                out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                if (!out) fs::remove(destination, ec);
+            } catch (const std::exception&) { /* capa decorativa; catálogo permanece utilizável */ }
+        }
         progress_ = 1;
     });
 }
@@ -157,6 +171,13 @@ bool SdlStore::uninstall(const std::string& id) {
 bool SdlStore::ready() const { std::lock_guard<std::mutex> lock(mutex_); return ready_; }
 std::string SdlStore::error() const { std::lock_guard<std::mutex> lock(mutex_); return error_; }
 std::vector<catalog::Package> SdlStore::packages() const { std::lock_guard<std::mutex> lock(mutex_); return packages_; }
+std::string SdlStore::iconPath(const std::string& id) const {
+    if (!ProgramContext::validProgramId(id)) return {};
+    { std::lock_guard<std::mutex> lock(mutex_);
+      if (std::none_of(packages_.begin(), packages_.end(), [&](const auto& package) { return package.id == id; })) return {}; }
+    const auto path = cacheRoot_ / "icons" / (id + ".png");
+    return hasFile(path) ? path.lexically_relative(cacheRoot_.parent_path().parent_path()).generic_string() : std::string();
+}
 bool SdlStore::installed(const std::string& id) const { return catalog::LocalCatalog({}, gamesRoot_).installed(id); }
 bool SdlStore::canUninstall(const std::string& id) const { return catalog::LocalCatalog({}, gamesRoot_).canUninstall(id); }
 std::uint64_t SdlStore::installedBytes(const std::string& id) const { return catalog::LocalCatalog({}, gamesRoot_).installedBytes(id); }

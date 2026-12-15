@@ -3,6 +3,7 @@
 #include "../sdk/obj.h"
 
 #include <GL/gl.h>
+#include <SDL.h>
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,28 @@
 
 namespace doodle::linux_gl {
 namespace fs = std::filesystem;
+
+using CreateShaderFn=GLuint (APIENTRY*)(GLenum); using ShaderSourceFn=void (APIENTRY*)(GLuint,GLsizei,const char* const*,const GLint*);
+using CompileShaderFn=void (APIENTRY*)(GLuint); using GetShaderivFn=void (APIENTRY*)(GLuint,GLenum,GLint*);
+using GetShaderLogFn=void (APIENTRY*)(GLuint,GLsizei,GLsizei*,char*); using CreateProgramFn=GLuint (APIENTRY*)();
+using AttachShaderFn=void (APIENTRY*)(GLuint,GLuint); using LinkProgramFn=void (APIENTRY*)(GLuint);
+using GetProgramivFn=void (APIENTRY*)(GLuint,GLenum,GLint*); using GetProgramLogFn=void (APIENTRY*)(GLuint,GLsizei,GLsizei*,char*);
+using UseProgramFn=void (APIENTRY*)(GLuint); using GetUniformFn=GLint (APIENTRY*)(GLuint,const char*);
+using Uniform1iFn=void (APIENTRY*)(GLint,GLint); using Uniform1fFn=void (APIENTRY*)(GLint,GLfloat);
+using Uniform1fvFn=void (APIENTRY*)(GLint,GLsizei,const GLfloat*); using Uniform2fFn=void (APIENTRY*)(GLint,GLfloat,GLfloat);
+struct ShaderApi { CreateShaderFn createShader=nullptr; ShaderSourceFn source=nullptr; CompileShaderFn compile=nullptr; GetShaderivFn shaderiv=nullptr; GetShaderLogFn shaderlog=nullptr; CreateProgramFn createProgram=nullptr; AttachShaderFn attach=nullptr; LinkProgramFn link=nullptr; GetProgramivFn programiv=nullptr; GetProgramLogFn programlog=nullptr; UseProgramFn use=nullptr; GetUniformFn uniform=nullptr; Uniform1iFn uniform1i=nullptr; Uniform1fFn uniform1f=nullptr; Uniform1fvFn uniform1fv=nullptr; Uniform2fFn uniform2f=nullptr; bool load(){createShader=(CreateShaderFn)SDL_GL_GetProcAddress("glCreateShader");source=(ShaderSourceFn)SDL_GL_GetProcAddress("glShaderSource");compile=(CompileShaderFn)SDL_GL_GetProcAddress("glCompileShader");shaderiv=(GetShaderivFn)SDL_GL_GetProcAddress("glGetShaderiv");shaderlog=(GetShaderLogFn)SDL_GL_GetProcAddress("glGetShaderInfoLog");createProgram=(CreateProgramFn)SDL_GL_GetProcAddress("glCreateProgram");attach=(AttachShaderFn)SDL_GL_GetProcAddress("glAttachShader");link=(LinkProgramFn)SDL_GL_GetProcAddress("glLinkProgram");programiv=(GetProgramivFn)SDL_GL_GetProcAddress("glGetProgramiv");programlog=(GetProgramLogFn)SDL_GL_GetProcAddress("glGetProgramInfoLog");use=(UseProgramFn)SDL_GL_GetProcAddress("glUseProgram");uniform=(GetUniformFn)SDL_GL_GetProcAddress("glGetUniformLocation");uniform1i=(Uniform1iFn)SDL_GL_GetProcAddress("glUniform1i");uniform1f=(Uniform1fFn)SDL_GL_GetProcAddress("glUniform1f");uniform1fv=(Uniform1fvFn)SDL_GL_GetProcAddress("glUniform1fv");uniform2f=(Uniform2fFn)SDL_GL_GetProcAddress("glUniform2f");return createShader&&source&&compile&&shaderiv&&shaderlog&&createProgram&&attach&&link&&programiv&&programlog&&use&&uniform&&uniform1i&&uniform1f&&uniform1fv&&uniform2f;}};
+static ShaderApi shaderApi;
+struct Shader { GLuint program=0; GLint lights=-1,ranges=-1,tex=-1,useTexture=-1,time=-1,snap=-1; };
+static constexpr const char* shaderHeader=R"GLSL(#version 120
+uniform int lightCount; uniform float lightRange[8]; uniform sampler2D tex; uniform int useTexture; uniform float time; uniform vec2 snapGrid;
+varying vec3 vPos; varying vec3 vNormal; varying vec4 vColor; varying vec2 vUV;
+vec3 lighting(vec3 p,vec3 n){vec3 sum=gl_LightModel.ambient.rgb;for(int i=0;i<8;i++){if(i>=lightCount)break;vec4 lp=gl_LightSource[i].position;vec3 l=lp.xyz-p*lp.w;float d=length(l);l/=max(d,0.0001);float att=1.0;if(lp.w!=0.0){float x=d/max(lightRange[i],0.01);att=clamp(1.0-x*x,0.0,1.0);att*=att;float c=gl_LightSource[i].spotCosCutoff;if(c>=0.0)att*=smoothstep(c,mix(c,1.0,0.25),dot(-l,normalize(gl_LightSource[i].spotDirection)));}sum+=gl_LightSource[i].diffuse.rgb*max(dot(n,l),0.0)*att;}return sum;}
+)GLSL";
+static const char* defaultVert="void main(){vec4 eye=gl_ModelViewMatrix*gl_Vertex;vPos=eye.xyz;vNormal=gl_NormalMatrix*gl_Normal;vColor=gl_Color;vUV=gl_MultiTexCoord0.xy;gl_Position=gl_ProjectionMatrix*eye;}";
+static const char* defaultFrag="void main(){vec4 c=vColor;if(useTexture!=0)c*=texture2D(tex,vUV);if(c.a<0.01)discard;gl_FragColor=vec4(c.rgb*lighting(vPos,normalize(vNormal)),c.a);}";
+static const char* ps1Vert="varying vec3 vUVw;void main(){vec4 eye=gl_ModelViewMatrix*gl_Vertex;vec4 clip=gl_ProjectionMatrix*eye;if(clip.w>0.0){vec2 px=floor((clip.xy/clip.w*0.5+0.5)*snapGrid+0.5);clip.xy=(px/snapGrid*2.0-1.0)*clip.w;}gl_Position=clip;vColor=vec4(gl_Color.rgb*lighting(eye.xyz,normalize(gl_NormalMatrix*gl_Normal)),gl_Color.a);vUVw=vec3(gl_MultiTexCoord0.xy*clip.w,clip.w);}";
+static const char* ps1Frag="varying vec3 vUVw;void main(){vec4 c=vColor;if(useTexture!=0)c*=texture2D(tex,vUVw.xy/vUVw.z);if(c.a<0.01)discard;gl_FragColor=c;}";
+static Shader buildShader(const std::string& name,const std::string& vert,const std::string& frag){auto stage=[&](GLenum type,const std::string& body){std::string src=std::string(shaderHeader)+body;const char* p=src.c_str();GLuint s=shaderApi.createShader(type);shaderApi.source(s,1,&p,nullptr);shaderApi.compile(s);GLint ok=0;shaderApi.shaderiv(s,0x8B81,&ok);if(!ok){char log[2048]={};shaderApi.shaderlog(s,sizeof log,nullptr,log);throw std::runtime_error("shader "+name+": "+log);}return s;};Shader sh;sh.program=shaderApi.createProgram();shaderApi.attach(sh.program,stage(0x8B31,vert));shaderApi.attach(sh.program,stage(0x8B30,frag));shaderApi.link(sh.program);GLint ok=0;shaderApi.programiv(sh.program,0x8B82,&ok);if(!ok){char log[2048]={};shaderApi.programlog(sh.program,sizeof log,nullptr,log);throw std::runtime_error("shader "+name+": "+log);}sh.lights=shaderApi.uniform(sh.program,"lightCount");sh.ranges=shaderApi.uniform(sh.program,"lightRange");sh.tex=shaderApi.uniform(sh.program,"tex");sh.useTexture=shaderApi.uniform(sh.program,"useTexture");sh.time=shaderApi.uniform(sh.program,"time");sh.snap=shaderApi.uniform(sh.program,"snapGrid");return sh;}
 
 struct Vec3d { double x = 0, y = 0, z = 0; };
 static Vec3d operator+(Vec3d a, Vec3d b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
@@ -63,7 +86,14 @@ struct Render3D::Impl {
     std::size_t terrainCalls=0;
     bool projectionReady=false;
     bool ps1=false;
+    bool shadersOk=false;
+    std::map<std::string,Shader> shaders;
+    Shader* activeShader=nullptr;
     std::map<std::string,Model> models;
+
+    void initializeShaders(){shadersOk=shaderApi.load();if(!shadersOk)return;try{shaders.emplace("padrao",buildShader("padrao",defaultVert,defaultFrag));shaders.emplace("ps1",buildShader("ps1",ps1Vert,ps1Frag));activeShader=&shaders.at("padrao");}catch(const std::exception&){shaders.clear();activeShader=nullptr;shadersOk=false;}}
+    void selectShader(const std::string& name){if(!shadersOk)return;if(name=="padrao"||name=="ps1"){activeShader=&shaders.at(name);ps1=name=="ps1";return;}const std::string key=(context?context().saveNamespace():std::string())+"/"+name;auto it=shaders.find(key);if(it==shaders.end()){auto read=[&](const std::string& ext,const char* fallback){doodle::platform::Bytes bytes;if(!resources||!resources->read(name+ext,bytes))return std::string(fallback);return std::string(bytes.begin(),bytes.end());};auto vert=read(".vert",defaultVert),frag=read(".frag",defaultFrag);if(vert==defaultVert&&frag==defaultFrag)throw std::runtime_error("shader não encontrado: "+name+".vert/.frag");it=shaders.emplace(key,buildShader(name,vert,frag)).first;}activeShader=&it->second;ps1=false;}
+    void setTextureUniform(bool enabled){if(shadersOk&&activeShader){shaderApi.uniform1i(activeShader->useTexture,enabled?1:0);}}
 
     Model& model(const std::string& path) {
         const std::string key=(context?context().saveNamespace():std::string())+"/"+path;
@@ -130,6 +160,7 @@ struct Render3D::Impl {
             glLightf(id,GL_CONSTANT_ATTENUATION,1.f);
             glLightf(id,GL_QUADRATIC_ATTENUATION,l.type==0?0.f:GLfloat(25/std::max(.01,l.range*l.range)));
         }
+        if(shadersOk&&activeShader){shaderApi.use(activeShader->program);GLfloat ranges[8]={};for(std::size_t i=0;i<std::min<std::size_t>(8,active.size());++i)ranges[i]=GLfloat(std::max(.01,active[i].range));shaderApi.uniform1i(activeShader->lights,GLint(std::min<std::size_t>(8,active.size())));shaderApi.uniform1fv(activeShader->ranges,8,ranges);shaderApi.uniform1i(activeShader->tex,0);shaderApi.uniform1f(activeShader->time,GLfloat(time));shaderApi.uniform2f(activeShader->snap,320,180);}
     }
     void prepare() {
         if(!projectionReady) {
@@ -139,7 +170,7 @@ struct Render3D::Impl {
         }
     }
     void restore2D() {
-        glDisable(GL_TEXTURE_2D); glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING);
+        if(shadersOk)shaderApi.use(0);glDisable(GL_TEXTURE_2D); glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING);
         glDisable(GL_CULL_FACE); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         glColor4f(1,1,1,1);
         glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0,320,180,0,-1000,1000);
@@ -195,11 +226,11 @@ struct Render3D::Impl {
     }
     void drawModel(const Model& m,Vec3d pos,Vec3d rot,Vec3d scale,Vec3d tint,double alpha,unsigned overrideTexture) {
         prepare(); glPushMatrix(); glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);
-        for(const auto& part:m.parts) { const unsigned tex=overrideTexture?overrideTexture:part.texture; glColor4d(part.rgb.x*tint.x,part.rgb.y*tint.y,part.rgb.z*tint.z,alpha); if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(const auto& v:part.vertices)vertex(v);glEnd(); }
+        for(const auto& part:m.parts) { const unsigned tex=overrideTexture?overrideTexture:part.texture; setTextureUniform(tex!=0);glColor4d(part.rgb.x*tint.x,part.rgb.y*tint.y,part.rgb.z*tint.z,alpha); if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(const auto& v:part.vertices)vertex(v);glEnd(); }
         glDisable(GL_TEXTURE_2D);glPopMatrix();
     }
     void drawPrimitive(int mesh,Vec3d pos,Vec3d rot,Vec3d scale,Vec3d tint,double alpha,unsigned tex) {
-        if(mesh<0||mesh>4) throw std::runtime_error("mesh inválida"); prepare(); glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);glColor4d(tint.x,tint.y,tint.z,alpha);if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);emitPrimitive(mesh);glDisable(GL_TEXTURE_2D);glPopMatrix();
+        if(mesh<0||mesh>4) throw std::runtime_error("mesh inválida"); prepare(); glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);setTextureUniform(tex!=0);glColor4d(tint.x,tint.y,tint.z,alpha);if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);emitPrimitive(mesh);glDisable(GL_TEXTURE_2D);glPopMatrix();
     }
     using Grid = std::vector<std::vector<double>>;
     static Grid readGrid(const std::shared_ptr<Array>& rows,const char* name) {
@@ -238,7 +269,7 @@ struct Render3D::Impl {
             glNormal3d(n.x,n.y,n.z); glTexCoord2d(u*tiling,v*tiling); glVertex3d(p.x,p.y,p.z);
         };
         prepare(); glPushMatrix(); glTranslated(pos.x,pos.y,pos.z);
-        if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);
+        setTextureUniform(tex!=0);if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);
         if(mask) { glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthFunc(GL_LEQUAL); }
         glBegin(GL_TRIANGLES);
         for(std::size_t i=0;i+1<rows;++i) for(std::size_t j=0;j+1<cols;++j) {
@@ -257,7 +288,7 @@ Render3D::Render3D(Render3D&&) noexcept=default;
 Render3D& Render3D::operator=(Render3D&&) noexcept=default;
 
 void Render3D::beginFrame(double elapsedSeconds) {
-    impl->time=elapsedSeconds; impl->calls=0; impl->terrainCalls=0; impl->camera=Camera{}; impl->ambient={0.35,0.35,0.4}; impl->lights.clear(); impl->projectionReady=false;
+    impl->time=elapsedSeconds; impl->calls=0; impl->terrainCalls=0; impl->camera=Camera{}; impl->ambient={0.35,0.35,0.4}; impl->lights.clear(); impl->projectionReady=false;impl->activeShader=impl->shadersOk?&impl->shaders.at("padrao"):nullptr;impl->ps1=false;
     impl->restore2D();
 }
 void Render3D::endFrame() { impl->restore2D(); }
@@ -265,7 +296,7 @@ std::size_t Render3D::drawCalls() const { return impl->calls; }
 std::size_t Render3D::terrainDrawCalls() const { return impl->terrainCalls; }
 
 void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,ProgramContextProvider context,TextureProvider texture,ImageProvider image) {
-    impl->resources=&resources;impl->context=std::move(context);impl->texture=std::move(texture);impl->image=std::move(image);
+    impl->resources=&resources;impl->context=std::move(context);impl->texture=std::move(texture);impl->image=std::move(image);impl->initializeShaders();
     vm.constants["mesh_cube"]=Value(0.0);vm.constants["mesh_sphere"]=Value(1.0);vm.constants["mesh_cylinder"]=Value(2.0);vm.constants["mesh_capsule"]=Value(3.0);vm.constants["mesh_plane"]=Value(4.0);
     vm.constants["lt_directional"]=Value(0.0);vm.constants["lt_point"]=Value(1.0);vm.constants["lt_spot"]=Value(2.0);
     vm.addNative("camera_set",[this](Instance&,std::vector<Value>& a){impl->camera.pos=vectorArg(a,0,"camera_set");impl->camera.target=vectorArg(a,1,"camera_set");impl->camera.fov=a.size()>2?number(a,2,"camera_set",60):60;impl->camera.orthoWidth=0;impl->projectionReady=false;return Value();});
@@ -275,7 +306,7 @@ void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,Pr
     vm.addNative("light_directional",[this,addLight](Instance&,std::vector<Value>& a){addLight(0,{},vectorArg(a,0,"light_directional"),static_cast<std::uint32_t>(number(a,1,"light_directional",0)),0,0,number(a,2,"light_directional",1));return Value();});
     vm.addNative("light_point",[this,addLight](Instance&,std::vector<Value>& a){addLight(1,vectorArg(a,0,"light_point"),{},static_cast<std::uint32_t>(number(a,1,"light_point",0)),number(a,2,"light_point",20),0,number(a,3,"light_point",1));return Value();});
     vm.addNative("light_spot",[this,addLight](Instance&,std::vector<Value>& a){addLight(2,vectorArg(a,0,"light_spot"),vectorArg(a,1,"light_spot"),static_cast<std::uint32_t>(number(a,2,"light_spot",0)),number(a,3,"light_spot",20),number(a,4,"light_spot",45),number(a,5,"light_spot",1));return Value();});
-    vm.addNative("shader_set",[this](Instance&,std::vector<Value>& a){const auto* name=a.empty()?nullptr:std::get_if<std::string>(&a[0]);impl->ps1=name&&*name=="ps1";glShadeModel(impl->ps1?GL_FLAT:GL_SMOOTH);return Value(impl->ps1||(name&&*name=="padrao"));});
+    vm.addNative("shader_set",[this](Instance&,std::vector<Value>& a){const auto* name=a.empty()?nullptr:std::get_if<std::string>(&a[0]);if(!impl->shadersOk)return Value(false);if(!name)throw std::runtime_error("shader_set espera nome");impl->selectShader(*name);glShadeModel(impl->ps1?GL_FLAT:GL_SMOOTH);impl->projectionReady=false;return Value(true);});
     vm.addNative("draw_mesh",[this](Instance&,std::vector<Value>& a){
         if(a.size()<4)throw std::runtime_error("draw_mesh espera malha, posição, rotação e escala");
         const bool isModel=std::holds_alternative<std::string>(a[0]);
@@ -297,7 +328,7 @@ void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,Pr
         const Vec3d pos=vectorArg(a,3,"draw_mesh_mix"),rot=vectorArg(a,4,"draw_mesh_mix");Vec3d scale;if(auto p=std::get_if<Vec3>(&a[5]))scale={p->x,p->y,p->z};else{double s=number(a,5,"draw_mesh_mix",1);scale={s,s,s};}
         const auto tint=color(static_cast<std::uint32_t>(number(a,6,"draw_mesh_mix",0xFFFFFF)));const unsigned tex=a.size()>7&&impl->texture?impl->texture(stringArg(a,7,"draw_mesh_mix")):0;
         impl->prepare();glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);
-        for(std::size_t p=0;p<left.parts.size();++p){if(left.parts[p].vertices.size()!=right.parts[p].vertices.size())throw std::runtime_error("malhas incompatíveis para draw_mesh_mix");const auto id=tex?tex:left.parts[p].texture;const auto& material=left.parts[p].rgb;glColor3d(tint.x*material.x,tint.y*material.y,tint.z*material.z);if(id){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,id);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(std::size_t i=0;i<left.parts[p].vertices.size();++i){const auto& x=left.parts[p].vertices[i];const auto& y=right.parts[p].vertices[i];glNormal3d(x.normal.x+(y.normal.x-x.normal.x)*t,x.normal.y+(y.normal.y-x.normal.y)*t,x.normal.z+(y.normal.z-x.normal.z)*t);glTexCoord2d(x.u,x.v);glVertex3d(x.pos.x+(y.pos.x-x.pos.x)*t,x.pos.y+(y.pos.y-x.pos.y)*t,x.pos.z+(y.pos.z-x.pos.z)*t);}glEnd();}glDisable(GL_TEXTURE_2D);glPopMatrix();++impl->calls;impl->restore2D();return Value();
+        for(std::size_t p=0;p<left.parts.size();++p){if(left.parts[p].vertices.size()!=right.parts[p].vertices.size())throw std::runtime_error("malhas incompatíveis para draw_mesh_mix");const auto id=tex?tex:left.parts[p].texture;const auto& material=left.parts[p].rgb;impl->setTextureUniform(id!=0);glColor3d(tint.x*material.x,tint.y*material.y,tint.z*material.z);if(id){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,id);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(std::size_t i=0;i<left.parts[p].vertices.size();++i){const auto& x=left.parts[p].vertices[i];const auto& y=right.parts[p].vertices[i];glNormal3d(x.normal.x+(y.normal.x-x.normal.x)*t,x.normal.y+(y.normal.y-x.normal.y)*t,x.normal.z+(y.normal.z-x.normal.z)*t);glTexCoord2d(x.u,x.v);glVertex3d(x.pos.x+(y.pos.x-x.pos.x)*t,x.pos.y+(y.pos.y-x.pos.y)*t,x.pos.z+(y.pos.z-x.pos.z)*t);}glEnd();}glDisable(GL_TEXTURE_2D);glPopMatrix();++impl->calls;impl->restore2D();return Value();
     });
     vm.addNative("heightmap_read",[this](Instance&,std::vector<Value>& a){
         const std::string path=stringArg(a,0,"heightmap_read");

@@ -104,6 +104,14 @@ Os marcos são observáveis no repositório, no emulador ou em pacotes de demons
 - Configurações > Relógio aplica offset UTC fixo e hora do sistema ou manual. Em modo manual, a hora avança pelo relógio monotônico. A configuração é salva no save do sistema; offsets fixos não implementam regras regionais nem horário de verão.
 - `MemoryLedger` mantém mídia compartilhada em `sistema/mídia`, separada da estimativa de estado mutável do jogo. `vm-runtime/vm_memory.h` percorre instâncias, arrays, structs e strings alcançáveis na cena ativa, evita contar referências compartilhadas duas vezes e aplica o alvo de 16 MiB após os callbacks de cada quadro; ultrapassar o alvo congela o jogo com diagnóstico e permite retornar ao firmware. É medição aproximada após alocação, pois a VM ainda usa o allocator do host; não inclui bytecode, driver, memória do Windows nem mídia compartilhada.
 - `doodle --debug` pausa antes da primeira instrução da VM e oferece `continue`, `step` por opcode, `inspect`, breakpoint por arquivo/linha e `quit`. O modelo e os comandos de depuração têm teste portátil; o prompt CLI atual está integrado ao executável Windows e usa snapshots de valores VM.
+
+## Host SDL multiplataforma
+
+- O alvo padrão `doodle` compila a mesma fonte SDL2/OpenGL (`simulator/linux_main.cpp` e serviços SDL) no Windows e Linux. O adaptador anterior `simulator/main.cpp`, que usa Win32/XInput/WinHTTP/BCrypt, só entra no build se `DOODLE_BUILD_LEGACY_WINDOWS_HOST=ON`; não é exigido pelo executável do console.
+- O host SDL integra teclado e até dois controles SDL compatíveis com D-pad digital, quatro ações, ombros, Start, Back/Select e Guide/Home; áudio estéreo posicional; janela e tela cheia; relógio civil manual ou do sistema com offset UTC fixo; persistência por jogo; tela de firmware e ciclo jogo/retorno; atualização e instalação do catálogo local ou HTTP(S), incluindo verificação ECDSA P-256 quando há chave pública.
+- A renderização SDL inclui shaders `padrao` e `ps1`, carrega shaders `.vert/.frag` do jogo e preserva iluminação, textura e uniforme de tempo. Quando o contexto OpenGL não oferece a API de shader, o host mantém caminho de iluminação fixa para shaders embutidos; shaders personalizados exigem GLSL compatível.
+- `scripts/empacotar.ps1` reúne o executável Windows e DLLs de runtime; `scripts/empacotar-linux.sh` reúne executável Linux e estrutura de dados. A matriz CI constrói Release nos dois sistemas, executa testes e o fluxo de smoke com fontes reais, firmware, três jogos, loja local e instalação. O pacote Linux usa bibliotecas SDL/OpenGL/cURL/OpenSSL do sistema e declara dependências no LEIAME; não é um bundle universal de bibliotecas.
+- A independência do código Win32 no caminho de produção é estrutural: o alvo SDL não lista `main.cpp`, `net.cpp` nem `assinatura.cpp`, e o adaptador Win32 fica opt-in. A compatibilidade visual e funcional do SDL com cada driver e dispositivo físico requer execução nos equipamentos correspondentes.
  - `AudioSource` acompanha posição 3D do objeto, atenua por distância e distribui o som entre os dois canais estéreo conforme o lado da câmera. A matemática de pan está num helper portátil e tem teste; não há pistas de elevação nem HRTF.
 
 Esses recortes estabelecem interfaces e fluxos compartilhados, mas ainda não formam um núcleo completo independente. A VM e o ciclo lógico já compilam fora do host Windows; a carga completa de programa e grande parte das natives e backends ainda pertencem ao simulador Windows.
@@ -115,8 +123,8 @@ Esses recortes estabelecem interfaces e fluxos compartilhados, mas ainda não fo
 - O áudio espacial atual usa pan estéreo horizontal e atenuação por distância. HRTF e integração específica de fones Bluetooth ainda não existem.
 - O depurador mínimo é um prompt de console com comandos por opcode e arquivo/linha; faltam interface gráfica, visualização rica de pilha e integração com um IDE.
 - O núcleo ainda não é uma biblioteca completa independente: serviços nativos e renderização/áudio permanecem no simulador Windows.
-- O host Linux ainda não implementa todos os recursos que existem no Windows, como shaders personalizados e algumas natives 3D não usadas pelos jogos atuais. Os dispositivos reais precisam de validação em máquinas físicas.
-- A arquitetura comum já alimenta dois hosts, mas os registradores de VM específicos de plataforma e parte das regras continuam nos adaptadores; a separação total do Windows ainda não terminou.
+- O host SDL usa a mesma implementação de produção nos builds Windows e Linux; o host Win32 antigo permanece opcional para comparação. Ainda faltam validação manual de controles/dispositivos e confirmação da paridade de drivers gráficos em máquinas físicas.
+- Os contratos e a VM são portáteis; inicialização de janela, eventos, renderização e áudio ficam no adaptador SDL multiplataforma. Isso remove Win32 do caminho padrão do console, embora o código legado continue na árvore para build opt-in.
 
 ## Fora do escopo deste plano
 

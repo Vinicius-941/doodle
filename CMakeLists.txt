@@ -45,6 +45,10 @@ if(DOODLE_BUILD_SDL_HOST)
     if(TARGET SDL2::SDL2main)
       target_link_libraries(doodle PRIVATE SDL2::SDL2main)
     endif()
+    add_custom_command(TARGET doodle POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_RUNTIME_DLLS:doodle> $<TARGET_FILE_DIR:doodle>
+      COMMAND_EXPAND_LISTS
+      COMMENT "Copying SDL, cURL and OpenSSL runtime DLLs beside doodle.exe")
   endif()
   if(UNIX AND NOT APPLE)
     add_custom_target(doodle-linux DEPENDS doodle)

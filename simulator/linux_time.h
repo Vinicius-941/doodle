@@ -1,5 +1,6 @@
 #pragma once
 #include "../engine/platform_services.h"
+#include "../sdk/wall_clock.h"
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -19,7 +20,6 @@ private:
     Clock::time_point start,previous;
     double delta=1.0/60.0;
     int offset=0;
-    bool manual=false;
-    std::int64_t manualUtc=0;
+    WallClock wallClock;
     std::int64_t epochNow() const;
 };

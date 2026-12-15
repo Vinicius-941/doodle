@@ -14,6 +14,10 @@
 #include "linux_render3d.h"
 #include "linux_audio.h"
 #include "linux_time.h"
+#include "curl_network.h"
+#include "openssl_signatures.h"
+#include "sdl_store.h"
+#include "local_file.h"
 #include "../engine/local_catalog.h"
 #include "../engine/file_saves.h"
 #include "bytecode.h"
@@ -21,32 +25,103 @@
 #include "../sdk/physics.h"
 
 #include <chrono>
+#include <array>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
 #include <unordered_map>
 #include <deque>
 #include <iostream>
+#include <optional>
 
 namespace fs = std::filesystem;
 
 class LinuxInput final : public doodle::platform::Input {
 public:
+    LinuxInput() {
+        for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+            if (SDL_IsGameController(i)) openController(i);
+            if (controllerCount() == controllers.size()) break;
+        }
+    }
+    ~LinuxInput() override {
+        for (auto* controller : controllers) if (controller) SDL_GameControllerClose(controller);
+    }
     void poll() override {
         previous = current;
+        controllerPrevious = controllerCurrent;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT) quit = true;
             if (event.type == SDL_KEYDOWN && event.key.repeat == 0) current.insert(event.key.keysym.sym);
             if (event.type == SDL_KEYUP) current.erase(event.key.keysym.sym);
+            if (event.type == SDL_CONTROLLERDEVICEADDED) openController(event.cdevice.which);
+            if (event.type == SDL_CONTROLLERDEVICEREMOVED) closeController(event.cdevice.which);
+        }
+        for (std::size_t player = 0; player < controllers.size(); ++player) {
+            auto* controller = controllers[player];
+            if (!controller || !SDL_GameControllerGetAttached(controller)) continue;
+            for (int button = 0; button < NBUTTONS; ++button)
+                controllerCurrent[player][button] = SDL_GameControllerGetButton(controller, controllerButton(static_cast<Button>(button))) != 0;
         }
     }
-    bool held(Button b, unsigned = 0) const override { return isDown(key(b)); }
-    bool justPressed(Button b, unsigned = 0) const override { return isDown(key(b))&&!wasDown(key(b)); }
-    doodle::platform::GamepadAxes axes(unsigned = 0) const override { return {}; }
+    bool held(Button b, unsigned player = 0) const override {
+        return player < controllers.size() && (controllerCurrent[player][b] || (player == 0 && isDown(key(b))));
+    }
+    bool justPressed(Button b, unsigned player = 0) const override {
+        if (player >= controllers.size()) return false;
+        const bool gamepadPressed = controllerCurrent[player][b] && !controllerPrevious[player][b];
+        return gamepadPressed || (player == 0 && isDown(key(b)) && !wasDown(key(b)));
+    }
+    doodle::platform::GamepadAxes axes(unsigned player = 0) const override {
+        if (player >= controllers.size() || !controllers[player] || !SDL_GameControllerGetAttached(controllers[player])) return {};
+        auto axis = [&](SDL_GameControllerAxis id) {
+            const double value = SDL_GameControllerGetAxis(controllers[player], id) / 32767.0;
+            const double deadzone = 8000.0 / 32767.0;
+            if (std::abs(value) <= deadzone) return 0.0;
+            return std::copysign((std::abs(value) - deadzone) / (1.0 - deadzone), value);
+        };
+        return {axis(SDL_CONTROLLER_AXIS_LEFTX), -axis(SDL_CONTROLLER_AXIS_LEFTY),
+                axis(SDL_CONTROLLER_AXIS_RIGHTX), -axis(SDL_CONTROLLER_AXIS_RIGHTY)};
+    }
     void vibrate(unsigned, double, double) override {}
+    bool connected(unsigned player = 0) const { return player < controllers.size() && controllers[player] && SDL_GameControllerGetAttached(controllers[player]); }
     bool quit = false;
 private:
+    static SDL_GameControllerButton controllerButton(Button b) {
+        switch (b) {
+            case BTN_UP: return SDL_CONTROLLER_BUTTON_DPAD_UP;
+            case BTN_DOWN: return SDL_CONTROLLER_BUTTON_DPAD_DOWN;
+            case BTN_LEFT: return SDL_CONTROLLER_BUTTON_DPAD_LEFT;
+            case BTN_RIGHT: return SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
+            case BTN_A: return SDL_CONTROLLER_BUTTON_A;
+            case BTN_B: return SDL_CONTROLLER_BUTTON_B;
+            case BTN_X: return SDL_CONTROLLER_BUTTON_X;
+            case BTN_Y: return SDL_CONTROLLER_BUTTON_Y;
+            case BTN_L: return SDL_CONTROLLER_BUTTON_LEFTSHOULDER;
+            case BTN_R: return SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;
+            case BTN_START: return SDL_CONTROLLER_BUTTON_START;
+            case BTN_SELECT: return SDL_CONTROLLER_BUTTON_BACK;
+            case BTN_HOME: return SDL_CONTROLLER_BUTTON_GUIDE;
+            default: return SDL_CONTROLLER_BUTTON_INVALID;
+        }
+    }
+    std::size_t controllerCount() const {
+        return static_cast<std::size_t>(std::count_if(controllers.begin(), controllers.end(), [](auto* p) { return p != nullptr; }));
+    }
+    void openController(int deviceIndex) {
+        if (deviceIndex < 0 || !SDL_IsGameController(deviceIndex)) return;
+        for (auto* controller : controllers) if (controller && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller)) == SDL_JoystickGetDeviceInstanceID(deviceIndex)) return;
+        for (auto& controller : controllers) if (!controller) { controller = SDL_GameControllerOpen(deviceIndex); if (controller) break; }
+    }
+    void closeController(SDL_JoystickID instanceId) {
+        for (auto& controller : controllers) if (controller && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller)) == instanceId) {
+            const auto slot = static_cast<std::size_t>(&controller - controllers.data());
+            SDL_GameControllerClose(controller); controller = nullptr;
+            controllerCurrent[slot].fill(false); controllerPrevious[slot].fill(false);
+            break;
+        }
+    }
     static SDL_Keycode key(Button b) {
         switch (b) {
             case BTN_UP: return SDLK_UP; case BTN_DOWN: return SDLK_DOWN;
@@ -62,15 +137,11 @@ private:
     }
     bool isDown(SDL_Keycode code) const { return current.count(code) != 0; }
     bool wasDown(SDL_Keycode code) const { return previous.count(code) != 0; }
+    std::array<SDL_GameController*, 2> controllers{};
+    std::array<std::array<bool, NBUTTONS>, 2> controllerCurrent{}, controllerPrevious{};
     std::set<SDL_Keycode> current, previous;
 };
 
-class LinuxNetwork final : public doodle::platform::Network {
-public: bool get(const std::string&, doodle::platform::Bytes&, std::string& error) override { error = "host Linux local/offline: rede desativada"; return false; }
-};
-class LinuxSignatures final : public doodle::platform::SignatureVerifier {
-public: bool verify(const doodle::platform::Bytes&, const doodle::platform::Bytes&, const doodle::platform::Bytes&) const override { return false; }
-};
 struct SdlGuard { ~SdlGuard() { SDL_Quit(); } };
 struct GlWindowGuard {
     SDL_Window* window=nullptr; SDL_GLContext context=nullptr;
@@ -85,7 +156,11 @@ public:
         int flags = IMG_INIT_PNG | IMG_INIT_JPG;
         if ((IMG_Init(flags) & IMG_INIT_PNG) == 0) throw std::runtime_error("SDL_image PNG init failed");
         if (TTF_Init() != 0) throw std::runtime_error(std::string("SDL_ttf: ") + TTF_GetError());
-        const std::vector<std::string> candidates = {root + "/assets/fonts/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
+        std::vector<std::string> candidates = {root + "/assets/fonts/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
+#if defined(_WIN32)
+        candidates.push_back("C:/Windows/Fonts/segoeui.ttf");
+        candidates.push_back("C:/Windows/Fonts/arial.ttf");
+#endif
         for (const auto& path : candidates) if ((font = TTF_OpenFont(path.c_str(), 16))) break;
         if (!font) std::fprintf(stderr, "SDL_ttf font not found; text falls back to simple block marks\n");
         glViewport(0, 0, 960, 540);
@@ -180,9 +255,13 @@ static std::vector<std::string> installedGames(const fs::path& root) {
 
 int main(int argc, char** argv) {
     try {
-        fs::path root = fs::u8path(DOODLE_ROOT), explicitCatalog; bool smoke = false;
-        for (int i=1;i<argc;++i) { std::string a=argv[i]; if (a=="--root" && i+1<argc) root=fs::u8path(argv[++i]); else if(a=="--catalog"&&i+1<argc) explicitCatalog=fs::u8path(argv[++i]); else if(a=="--smoke") smoke=true; else if(a=="--help") { std::cout<<"doodle-linux [--root PATH] [--catalog PATH] [--smoke]\nKeyboard: arrows, Z/X/A/S, Enter, Backspace, Esc=HOME.\n"; return 0; } else throw std::invalid_argument("unknown argument: "+a); }
-        if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_EVENTS)!=0) throw std::runtime_error(SDL_GetError());
+        char* executableBase = SDL_GetBasePath();
+        fs::path root = executableBase ? fs::u8path(executableBase) : fs::u8path(DOODLE_ROOT);
+        if (executableBase) SDL_free(executableBase);
+        fs::path explicitCatalog; bool smoke = false;
+        for (int i=1;i<argc;++i) { std::string a=argv[i]; if (a=="--root" && i+1<argc) root=fs::u8path(argv[++i]); else if(a=="--catalog"&&i+1<argc) explicitCatalog=fs::u8path(argv[++i]); else if(a=="--smoke") smoke=true; else if(a=="--help") { std::cout<<"doodle [--root PATH] [--catalog PATH] [--smoke]\nKeyboard: arrows, Z/X/A/S, Enter, Backspace, Esc=HOME.\nGamepads: up to two SDL-compatible controllers (D-pad, A/B/X/Y, Start/Back/Guide).\n"; return 0; } else throw std::invalid_argument("unknown argument: "+a); }
+        if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|SDL_INIT_GAMECONTROLLER)!=0) throw std::runtime_error(SDL_GetError());
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO)!=0) std::cerr<<"audio device unavailable: "<<SDL_GetError()<<"\n";
         SdlGuard sdlGuard;
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1); SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1); SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
@@ -197,13 +276,29 @@ int main(int argc, char** argv) {
         doodle::RuntimeLifecycle lifecycle; auto currentContext=[&]{return lifecycle.session().current();};
         VM vm; std::map<std::string,std::shared_ptr<ObjectDef>> objects;
         auto savePath = smoke ? fs::temp_directory_path()/("doodle-linux-smoke-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".sav") : root/"saves"/"portable.sav";
-        doodle::simulator::ContextResources resources(root,currentContext); doodle::platform::FileSaves saves(savePath); LinuxInput input; LinuxAudio audio(resources); LinuxTime time; LinuxNetwork network; LinuxSignatures signatures;
+        doodle::simulator::ContextResources resources(root,currentContext); doodle::platform::FileSaves saves(savePath); LinuxInput input; LinuxAudio audio(resources); LinuxTime time; doodle::platform::CurlNetwork network; doodle::crypto::OpenSslSignatureVerifier signatures;
+        if (!smoke) {
+            auto migrate = [&](const fs::path& legacy, const std::string& nameSpace) {
+                std::string existing;
+                if (saves.read(nameSpace, existing)) return;
+                std::ifstream in(legacy, std::ios::binary);
+                if (!in) return;
+                std::string data((std::istreambuf_iterator<char>(in)), {});
+                saves.write(nameSpace, data);
+            };
+            migrate(root/"saves"/"sistema.sav", "firmware:sistema");
+            for (const auto& id : ids) migrate(root/"saves"/(id+".sav"), "game:"+id);
+        }
+        const fs::path packageCatalog = !explicitCatalog.empty() ? explicitCatalog
+            : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
+        std::string defaultStoreUrl = fs::exists(packageCatalog/"catalogo.txt")
+            ? doodle::local_file::uriFromPath(packageCatalog) : std::string("http://localhost:8080");
+        doodle::simulator::SdlStore store(defaultStoreUrl, root/"games", root/"cache"/"loja-download", root/"loja.pub", network, signatures);
         LinuxDisplay display(window,currentContext,resources,root.string()); doodle::platform::Services services{resources,saves,input,display,audio,time,network,signatures};
         registerPhysics(vm);
         doodle::simulator::registerHeadlessNatives(vm,allBindings,&objects);
         vm.addNative("game_list",[&ids](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>(); for(const auto& id:ids)a->push_back(Value(id)); return Value(a);});
         vm.addNative("game_title",[](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():toString(a[0]));});
-        vm.addNative("store_busy",[](Instance&,std::vector<Value>&){return Value(false);});
         double simulationScale=1.0;
         doodle::platform::RuntimeBindingServices runtime{saves,input,time,
             [&]{return time.frameDeltaSeconds()*simulationScale;},
@@ -216,6 +311,7 @@ int main(int argc, char** argv) {
             static const SDL_Keycode keys[NBUTTONS]={SDLK_UP,SDLK_DOWN,SDLK_LEFT,SDLK_RIGHT,SDLK_z,SDLK_x,SDLK_a,SDLK_s,SDLK_q,SDLK_w,SDLK_RETURN,SDLK_BACKSPACE,SDLK_ESCAPE};
             return Value(std::string(SDL_GetKeyName(keys[index])));
         });
+        vm.addNative("pad_connected",[&](Instance&,std::vector<Value>&a){unsigned player=0;if(!a.empty()){const auto*p=std::get_if<double>(&a[0]);if(!p||*p<1||*p>2)return Value(false);player=static_cast<unsigned>(*p-1);}return Value(input.connected(player));});
         doodle::platform::registerRenderBindings(vm,[&](const std::string& p){return display.assetExists(p);},[&](const doodle::platform::RenderCommand& c){display.draw(c);},[&](const std::string& s,double z){return display.measure(s,z);});
         doodle::linux_gl::Render3D renderer3d;
         renderer3d.registerBindings(vm,resources,currentContext,[&](const std::string& p){return display.loadTexture(p);},[&](const std::string&p,int&w,int&h,std::vector<std::uint32_t>&rgb){return display.loadPixels(p,w,h,rgb);});
@@ -240,37 +336,59 @@ int main(int argc, char** argv) {
             }
             return defs.front()->name;
         };
-        const fs::path catalogRoot = !explicitCatalog.empty() ? explicitCatalog : fs::exists(root/"catalogo"/"catalogo.txt") ? root/"catalogo" : root/"store-backend"/"loja";
-        doodle::catalog::LocalCatalog localCatalog(catalogRoot, root/"games");
-        localCatalog.refresh();
-        auto packageFor=[&](const std::string& id){ return localCatalog.find(id); };
+        auto synchronizeInstalled=[&]{
+            if(store.busy())return;
+            const auto discovered=installedGames(root);
+            for(const auto& id:discovered)if(!compiled.count(id)){
+                gameSource[id]=doodle::simulator::sources(root/"games"/id);
+                doodle::simulator::registerHeadlessNatives(vm,gameSource[id],&objects);
+                auto defs=loadGame(id);rootNames[id]=rootFor(id,defs);
+                for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}
+            }
+            ids=discovered;
+        };
+        auto packageFor=[&](const std::string& id)->std::optional<doodle::catalog::Package>{
+            const auto packages=store.packages();
+            auto it=std::find_if(packages.begin(),packages.end(),[&](const auto& p){return p.id==id;});
+            return it==packages.end()?std::nullopt:std::optional<doodle::catalog::Package>(*it);
+        };
         vm.addNative("game_title",[&](Instance&,std::vector<Value>&a){
             if(a.empty())return Value(std::string());const auto id=toString(a[0]);if(auto p=packageFor(id);p&&!p->title.empty())return Value(p->title);
             if(id=="quadrado")return Value(std::string("Quadrado"));if(id=="doo-craft")return Value(std::string("Doo-Craft"));if(id=="test-3d")return Value(std::string("Vale das Moedas"));return Value(id);
         });
-        vm.addNative("store_default_url",[](Instance&,std::vector<Value>&){return Value(std::string("local://catalogo"));});
-        vm.addNative("store_set_url",[](Instance&,std::vector<Value>&){return Value(true);});
-        vm.addNative("store_refresh",[&](Instance&,std::vector<Value>&){return Value(localCatalog.refresh());});
-        vm.addNative("store_busy",[](Instance&,std::vector<Value>&){return Value(false);});
-        vm.addNative("store_ready",[](Instance&,std::vector<Value>&){return Value(true);});
-        vm.addNative("store_error",[&](Instance&,std::vector<Value>&){return Value(localCatalog.packages().empty()?std::string("catálogo local vazio (catalogo/catalogo.txt)"):std::string());});
-        vm.addNative("store_progress",[](Instance&,std::vector<Value>&){return Value(0.0);});
-        vm.addNative("store_available",[&](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>();for(const auto&p:localCatalog.packages())if(!localCatalog.installed(p.id))a->push_back(Value(p.id));if(smoke)std::cerr<<"smoke store_available="<<a->size()<<" catalog="<<localCatalog.packages().size()<<"\n";return Value(a);});
-        vm.addNative("game_installed",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&localCatalog.installed(toString(a[0])));});
-        vm.addNative("store_can_uninstall",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&localCatalog.canUninstall(toString(a[0])));});
+        vm.addNative("store_default_url",[&](Instance&,std::vector<Value>&){return Value(defaultStoreUrl);});
+        vm.addNative("store_set_url",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&store.setUrl(toString(a[0])));});
+        vm.addNative("store_refresh",[&](Instance&,std::vector<Value>&){return Value(store.refresh());});
+        vm.addNative("store_busy",[&](Instance&,std::vector<Value>&){return Value(store.busy());});
+        vm.addNative("store_ready",[&](Instance&,std::vector<Value>&){return Value(store.ready());});
+        vm.addNative("store_error",[&](Instance&,std::vector<Value>&){return Value(store.error());});
+        vm.addNative("store_progress",[&](Instance&,std::vector<Value>&){return Value(store.progress());});
+        vm.addNative("store_available",[&](Instance&,std::vector<Value>&){auto a=std::make_shared<Array>();for(const auto&p:store.packages())if(!store.installed(p.id))a->push_back(Value(p.id));if(smoke)std::cerr<<"smoke store_available="<<a->size()<<" catalog="<<store.packages().size()<<"\n";return Value(a);});
+        vm.addNative("game_installed",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&store.installed(toString(a[0])));});
+        vm.addNative("store_can_uninstall",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&store.canUninstall(toString(a[0])));});
         vm.addNative("store_title",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(std::string());auto p=packageFor(toString(a[0]));return Value(p&&!p->title.empty()?p->title:toString(a[0]));});
         vm.addNative("store_info",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(std::string());auto p=packageFor(toString(a[0]));return Value(p?p->info:std::string("Instalado localmente"));});
         vm.addNative("game_info",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):nullptr;return Value(p?p->info:std::string("Jogo instalado"));});
-        vm.addNative("store_icon",[](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():"catalogo/"+toString(a[0])+"/icon.png");});
-        vm.addNative("store_size",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):nullptr;return Value(double(p?p->size:0));});
-        vm.addNative("game_size",[&](Instance&,std::vector<Value>&a){return Value(double(a.empty()?0:localCatalog.installedBytes(toString(a[0]))));});
+        vm.addNative("store_icon",[&](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():store.iconPath(toString(a[0])));});
+        vm.addNative("store_size",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):std::nullopt;return Value(double(p?p->size:0));});
+        vm.addNative("game_size",[&](Instance&,std::vector<Value>&a){return Value(double(a.empty()?0:store.installedBytes(toString(a[0]))));});
         vm.addNative("store_install",[&](Instance&,std::vector<Value>&a){
-            if(a.empty())return Value(false);const std::string id=toString(a[0]);if(smoke)std::cerr<<"smoke store_install="<<id<<"\n";if(!localCatalog.install(id))return Value(false);
-            ids=installedGames(root);gameSource[id]=doodle::simulator::sources(root/"games"/id);doodle::simulator::registerHeadlessNatives(vm,gameSource[id],&objects);
-            auto defs=loadGame(id);rootNames[id]=rootFor(id,defs);for(auto&o:defs){objects[o->name]=o;compiled[id].push_back(o);}return Value(true);
+            if(a.empty())return Value(false);const std::string id=toString(a[0]);if(smoke)std::cerr<<"smoke store_install="<<id<<"\n";return Value(store.install(id));
         });
         vm.addNative("store_uninstall",[&](Instance&,std::vector<Value>&a){
-            if(a.empty())return Value(false);const auto id=toString(a[0]);if(!localCatalog.uninstall(id))return Value(false);ids=installedGames(root);return Value(true);
+            if(a.empty())return Value(false);const auto id=toString(a[0]);if(!store.uninstall(id))return Value(false);ids=installedGames(root);return Value(true);
+        });
+        bool fullscreen=false;
+        vm.addNative("system_fullscreen",[&](Instance&,std::vector<Value>&a){
+            if(a.empty())return Value(fullscreen);
+            const bool requested=truthy(a[0]);
+            if(SDL_SetWindowFullscreen(window,requested?SDL_WINDOW_FULLSCREEN_DESKTOP:0)!=0)return Value(false);
+            fullscreen=requested;return Value(fullscreen);
+        });
+        vm.addNative("system_delete_save",[&](Instance&,std::vector<Value>&a){
+            if(a.empty()||!std::holds_alternative<std::string>(a[0]))return Value(false);
+            const auto id=toString(a[0]);if(!doodle::ProgramContext::validProgramId(id))return Value(false);
+            return Value(saves.erase(doodle::ProgramContext::game(id).saveNamespace()));
         });
         auto fw=firmwareFiles; fw.insert(fw.end(),prefabs.begin(),prefabs.end()); auto firmware=compileAll(firmwareFiles,vm,true,prefabs);
         for(auto&o:firmware)objects[o->name]=o; for(auto&o:compileAll(prefabs,vm,false))objects[o->name]=o;
@@ -285,6 +403,7 @@ int main(int argc, char** argv) {
         int stage=0, stageFrames=0; bool sawQuadrado=false,sawDooCraft=false,saw3d=false,sawStore=false,sawInstalledLaunch=false,quadradoActionSent=false; std::size_t threeDCalls=0,terrainCalls=0;
         while(!input.quit) {
             input.poll(); time.nextFrame(); display.resize(); display.begin(); renderer3d.beginFrame(time.monotonicSeconds());
+            synchronizeInstalled();
             if(smoke && !injected.empty()) {
                 SDL_Event e{};
                 if(!releasing){activeKey=injected.front();e.type=SDL_KEYDOWN;e.key.repeat=0;e.key.keysym.sym=activeKey;SDL_PushEvent(&e);releasing=true;}

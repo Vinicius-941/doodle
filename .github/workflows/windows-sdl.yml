@@ -16,19 +16,31 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Configure SDL production host
         run: >-
-          cmake -S . -B build-sdl
+          cmake -S . -B build
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-windows
           -DCMAKE_BUILD_TYPE=Release
           -DDOODLE_BUILD_SDL_HOST=ON
       - name: Build SDL console and portable tests
-        run: cmake --build build-sdl --config Release --parallel
+        run: cmake --build build --config Release --parallel
       - name: Verify app-local runtime DLLs
         run: |
-          if (!(Test-Path .\build-sdl\Release\SDL2.dll)) { throw 'SDL2.dll missing beside doodle.exe' }
-          if (!(Test-Path .\build-sdl\Release\SDL2_image.dll)) { throw 'SDL2_image.dll missing beside doodle.exe' }
-          if (!(Test-Path .\build-sdl\Release\SDL2_ttf.dll)) { throw 'SDL2_ttf.dll missing beside doodle.exe' }
+          foreach ($pattern in @('SDL2.dll', 'SDL2_image.dll', 'SDL2_ttf.dll', '*curl*.dll', '*ssl*.dll', '*crypto*.dll')) {
+            if (-not (Get-ChildItem .\build\Release -Filter $pattern -File)) { throw "Runtime DLL matching $pattern missing beside doodle.exe" }
+          }
       - name: Run portable tests
-        run: ctest --test-dir build-sdl -C Release --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Check SDL console command line
-        run: .\build-sdl\Release\doodle.exe --help
+        run: .\build\Release\doodle.exe --help
+      - name: Exercise real firmware, games, store, and install flow
+        run: |
+          python scripts/make_linux_smoke_catalog.py build/local-catalog build/Release/doo-tool.exe
+          $env:SDL_AUDIODRIVER = 'dummy'
+          .\build\Release\doodle.exe --root . --catalog build/local-catalog --smoke
+      - name: Package Windows console with app-local DLLs
+        run: .\scripts\empacotar.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Doodle-Windows
+          path: dist/Doodle.zip
+          if-no-files-found: error

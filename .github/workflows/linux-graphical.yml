@@ -23,3 +23,10 @@ jobs:
         run: ctest --test-dir build-linux --output-on-failure
       - name: Boot three games and install a local package in Xvfb
         run: xvfb-run -a env SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 ./build-linux/doodle --root . --catalog build-linux/local-catalog --smoke
+      - name: Package Linux console
+        run: bash scripts/empacotar-linux.sh build-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Doodle-Linux
+          path: dist/Doodle-Linux.tar.gz
+          if-no-files-found: error

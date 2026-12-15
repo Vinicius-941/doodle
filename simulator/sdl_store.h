@@ -35,6 +35,7 @@ public:
     double progress() const { return progress_.load(); }
     std::string error() const;
     std::vector<catalog::Package> packages() const;
+    std::string iconPath(const std::string& id) const;
     bool installed(const std::string& id) const;
     bool canUninstall(const std::string& id) const;
     std::uint64_t installedBytes(const std::string& id) const;

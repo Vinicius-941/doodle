@@ -30,18 +30,20 @@ int main() {
     std::error_code ec;
     fs::remove_all(base, ec);
     write(base / "catalog" / "demo" / "jogo.doobc", "DOO!");
-    write(base / "catalog" / "catalogo.txt", "jogo\tdemo\ntitulo\tDemo\ninfo\tfixture\narquivo\tjogo.doobc\t4\n");
+    write(base / "catalog" / "demo" / "icon.png", "PNG");
+    write(base / "catalog" / "catalogo.txt", "jogo\tdemo\ntitulo\tDemo\ninfo\tfixture\narquivo\tjogo.doobc\t4\narquivo\ticon.png\t3\n");
     OfflineNetwork network;
     RejectingVerifier signatures;
     doodle::simulator::SdlStore store(doodle::local_file::uriFromPath(base / "catalog"),
                                      base / "games", base / "cache", base / "loja.pub", network, signatures);
     if (!store.refresh()) throw std::runtime_error("refresh did not start");
     store.wait();
-    if (!store.ready() || store.busy() || !store.error().empty() || store.packages().size() != 1)
+    if (!store.ready() || store.busy() || !store.error().empty() || store.packages().size() != 1 ||
+        store.iconPath("demo") != "cache/icons/demo.png")
         throw std::runtime_error("local catalog refresh failed");
     if (!store.install("demo")) throw std::runtime_error("install did not start");
     store.wait();
-    if (!store.installed("demo") || !store.canUninstall("demo") || store.installedBytes("demo") != 19)
+    if (!store.installed("demo") || !store.canUninstall("demo") || store.installedBytes("demo") != 22)
         throw std::runtime_error("offline package install failed");
     if (!store.uninstall("demo") || store.installed("demo")) throw std::runtime_error("offline uninstall failed");
     fs::remove_all(base, ec);
