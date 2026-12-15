@@ -368,7 +368,7 @@ int main(int argc, char** argv) {
         vm.addNative("store_can_uninstall",[&](Instance&,std::vector<Value>&a){return Value(!a.empty()&&store.canUninstall(toString(a[0])));});
         vm.addNative("store_title",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(std::string());auto p=packageFor(toString(a[0]));return Value(p&&!p->title.empty()?p->title:toString(a[0]));});
         vm.addNative("store_info",[&](Instance&,std::vector<Value>&a){if(a.empty())return Value(std::string());auto p=packageFor(toString(a[0]));return Value(p?p->info:std::string("Instalado localmente"));});
-        vm.addNative("game_info",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):nullptr;return Value(p?p->info:std::string("Jogo instalado"));});
+        vm.addNative("game_info",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):std::nullopt;return Value(p?p->info:std::string("Jogo instalado"));});
         vm.addNative("store_icon",[&](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():store.iconPath(toString(a[0])));});
         vm.addNative("store_size",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):std::nullopt;return Value(double(p?p->size:0));});
         vm.addNative("game_size",[&](Instance&,std::vector<Value>&a){return Value(double(a.empty()?0:store.installedBytes(toString(a[0]))));});
