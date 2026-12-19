@@ -1,4 +1,4 @@
-## Doodle 0.3 para Windows x64
+## Doodle 0.4.0 para Windows x64
 
 - **U** inclui o console, Linux, biblioteca e loja local. Extraia a pasta inteira em um local gravável e abra **doodle.exe**.
 - **D** inclui o mesmo console e o SDK de terminal com compilador, depurador, empacotador e modelos 2D e 3D. Execute `.\doo.cmd help` na pasta extraída.
@@ -7,11 +7,20 @@ Use as setas, Z para confirmar, X para voltar, Esc para HOME e F3 para o monitor
 
 O QEMU emula a máquina x86 com 64 MiB. Linux recebe 32 MiB e a arena dos jogos Doo recebe os outros 32 MiB. O Doodle implementa a interface, a VM Doo e os dispositivos de vídeo, áudio, controles e armazenamento. A saída é de 640 × 360 e as instalações compartilham 2048 MB decimais. Os recursos gráficos e de áudio do PC ficam fora da arena.
 
-**Limitações conhecidas** — O 3D pesado ainda é lento. DooCraft atingiu cerca de 7,2 FPS no trecho medido. A ajuda de câmera desse jogo ainda menciona controles antigos. A validação foi parcial, sem cobertura completa de controles físicos, recuperação após falha ou escuta estéreo.
+### Novidades da 0.4.0
 
-[Arquitetura e instruções](https://github.com/Vinicius-941/doodle/blob/v0.3.0/platform/LEIA-ME.md) · [SDK](https://github.com/Vinicius-941/doodle/blob/v0.3.0/platform/sdk/LEIA-ME.md)
+- F3 mostra FPS, tempo por quadro, RAM e comandos gráficos. F4 ou Start + Select pausa a sessão. F12 salva uma captura.
+- Select abre Recentes e Favoritos. Y abre a ficha com tempo de jogo e permite marcar favoritos.
+- DooCraft ganhou descarte de blocos fora da câmera e controles digitais de visão. Use Select com as setas.
+- O SDK ganhou laços sobre arrays, cinco funções nativas, sprites em grade, tilemaps, névoa e desenho de voxels. Use `doo.cmd bench doo-craft` para medir o jogo ou `doo.cmd profile "Meu Jogo"` para gravar uma sessão em CSV.
 
-O código da 0.3 fica em platform/. Use platform/build.py e platform/package.py com as dependências de platform/linux e platform/qemu, Zig 0.13.0 e MinGW64. O fluxo CMake abaixo pertence à versão anterior.
+**Desempenho do DooCraft** — Na mesma cena com câmera parada, o jogo anterior obteve 7,34 FPS e o otimizado 105,18 FPS. Foram 79 quadros por versão no mesmo emulador 0.4 com monitor ativo. O desempenho varia conforme a máquina e a cena. A pausa mantém o jogo na RAM apenas durante a sessão.
+
+[Guia de desempenho](https://github.com/Vinicius-941/doodle/blob/v0.4.0/platform/sdk/Desempenho.md) · [Novidades de Doo](https://github.com/Vinicius-941/doodle/blob/v0.4.0/platform/sdk/Doo04.md)
+
+[Arquitetura e instruções](https://github.com/Vinicius-941/doodle/blob/v0.4.0/platform/LEIA-ME.md) · [SDK](https://github.com/Vinicius-941/doodle/blob/v0.4.0/platform/sdk/LEIA-ME.md)
+
+O código da 0.4 fica em platform/. Use platform/build.py e platform/package.py com as dependências de platform/linux e platform/qemu, Zig 0.13.0 e MinGW64. O fluxo CMake abaixo pertence à versão anterior.
 
 ---
 

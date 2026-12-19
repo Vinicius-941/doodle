@@ -114,10 +114,16 @@ function Publish-LocalGame([string]$Id,[string]$Bytecode) {
 
 try {
     if ($Action -in 'help','-h','--help','ajuda') {
-        Write-Host 'Doodle 0.3 D'
+        Write-Host 'Doodle 0.4 D'
         Write-Host '  doo new "pasta do projeto" [2d|3d] [id-do-jogo]'
-        Write-Host '  doo check|build|pack|run|debug "pasta do projeto"'
+        Write-Host '  doo check|build|pack|run|debug|profile "pasta do projeto"'
+        Write-Host '  doo bench doo-craft'
         Write-Host '  Guia em sdk\LEIA-ME.md'
+        exit 0
+    }
+    if ($Action -eq 'bench') {
+        if ($Project -notin 'doo-craft','quadrado','test-3d') { Assert-GameIdentity $Project }
+        & (Join-Path $kit 'bench.ps1') -GameId $Project
         exit 0
     }
     if ($Action -in 'new','init') {
@@ -140,7 +146,7 @@ try {
         Write-Host "Projeto $GameId criado em $projectPath"
         exit 0
     }
-    if ($Action -notin 'check','build','pack','run','debug') { throw 'Comando invalido. Use doo help.' }
+    if ($Action -notin 'check','build','pack','run','debug','profile') { throw 'Comando invalido. Use doo help.' }
     Assert-DirectorySafe $projectPath
     if (!(Test-Path -LiteralPath (Join-Path $projectPath 'main.doo') -PathType Leaf)) { throw 'Falta main.doo no projeto.' }
     if ($Action -eq 'check') {
@@ -161,6 +167,7 @@ try {
     Publish-LocalGame $GameId $program
     if ($Action -eq 'pack') { exit 0 }
     $launch = @('--launch',$GameId)
+    if ($Action -eq 'profile') { $launch += '--profile' }
     if ($Action -eq 'debug') { $launch += '--debug' }
     Push-Location -LiteralPath $console
     try {
@@ -172,3 +179,4 @@ try {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 }
+

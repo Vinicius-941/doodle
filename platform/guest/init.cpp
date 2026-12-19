@@ -62,7 +62,9 @@ void draw(const Draw& c,const string& label){
     screen->put(c);
     if(c.kind==Text||c.kind==Image)screen->s(label);
 }
-static double clockNow(){
+bool paused=false;
+double logicMs=0,drawMs=0,pauseSeconds=0;
+double clockNow(){
     timespec t{}; clock_gettime(CLOCK_MONOTONIC,&t);
     return t.tv_sec+t.tv_nsec*1e-9;
 }
@@ -108,7 +110,7 @@ void startServices(){
             unsigned mask=0;
             for(int& k:temp.keys){k=c.u();if(k<0||k>=NBUTTONS||(mask&(1u<<k)))throw runtime_error("keys");mask|=1u<<k;}
             if(temp.keys[BTN_HOME]!=BTN_HOME||temp.offset < -840||temp.offset>840||temp.vision<0||temp.vision>3||temp.region<0||temp.region>3||temp.correction < -4102444800LL||temp.correction>4102444800LL)throw runtime_error("range");
-            ui::cfg=temp;
+            ui::cfg=temp;ui::loadActivity(c.bytes.substr(c.at));
         }catch(...){ui::error="Preferências restauradas";}
     }
     listAll();
@@ -118,7 +120,7 @@ void present(){
     static double sample=-1;
     auto info=ram::stats();
     if(sample<0||now-sample>1){mem(nullptr);sample=now;}
-    if(monitor){
+    if(monitor&&!active.empty()&&!paused){
         char status[160];
         rect(8,6,624,51,0x211707,.95);
         snprintf(status,sizeof status,"64 MiB   •   Linux ~%.1f/32   •   Doo %.2f/32   •   Pico %.2f MiB",(32768-freeKb)/1024.,info.used/1048576.,info.peak/1048576.);
@@ -127,13 +129,13 @@ void present(){
         text(status,18,31,14,0xfff8e3,0,604);
     }
     auto& p=*screen;
-    p.put(ui::now);p.u(info.used);p.u(info.peak);p.u(freeKb);
+    p.put(logicMs);p.put(drawMs);p.put(ui::now);p.u(info.used);p.u(info.peak);p.u(freeKb);
     Packet b=rpc(Video,p);p.bytes.clear();
     physical=b.u();pads=b.u();ui::utc=b.get<int64_t>();
     unsigned mapped=physical&(1u<<BTN_HOME);
     for(int i=0;i<NBUTTONS;i++) if(physical&(1u<<cfg.keys[i]))mapped|=1u<<i;
     pressed=mapped&~held;released=held&~mapped;held=mapped;
-    monitor=b.u();
+    monitor=b.u();paused=b.u();
     if(b.u()) {if(active.empty()) {rpc(Quit);reboot(RB_AUTOBOOT);} else ui::held|=(1u<<BTN_HOME);}
 }
 static void* gameThread(void*) {
@@ -150,10 +152,11 @@ static void* gameThread(void*) {
     }catch(...){result=3;}
     const auto info=ram::stats();
     printf("Doo pid=%d peak=%u failures=%u status=%d\n",getpid(),unsigned(info.peak),unsigned(info.failures),result);
+    if(!result){Packet elapsed;elapsed.put(pauseSeconds);rpc(PauseTime,elapsed);}
     _exit(result);
 }
 void runGame(const string& id){
-    active=id;
+    active=id;double started=clockNow();
     fflush(nullptr);
     const pid_t pid=fork();
     if(pid<0){active.clear();throw runtime_error("fork");}
@@ -172,7 +175,8 @@ void runGame(const string& id){
         for(;;)pause();
     }
     int status=0;while(waitpid(pid,&status,0)<0&&errno==EINTR){}
-    Packet msg;msg.u(status);rpc(Leave,msg);
+    Packet msg;msg.u(status);double idle=rpc(Leave,msg).get<double>();
+    if(!status)ui::recordPlay(id,max(0.,clockNow()-started-idle));
     active.clear();
     if(status!=0)ui::error=WIFEXITED(status)&&WEXITSTATUS(status)==32?"RAM  •  32 MiB":ui::cfg.english?"Game interrupted":"Jogo interrompido";
     ui::pressed=0;ui::held=(1u<<NBUTTONS)-1;tick();
@@ -204,6 +208,7 @@ void saveConfig(){
     c.u(cfg.region);c.u(cfg.vision);c.u(cfg.offset);c.put(cfg.correction);
     for(int v:cfg.volume)c.u(v);
     for(int k:cfg.keys)c.u(k);
+    c.bytes+=ui::saveActivity();
     try{rpc(SetConfig,c);}catch(const exception& e){error=e.what();}
 }
 void launch(string id){requestGame=id;}
@@ -217,7 +222,7 @@ bool removeGame(string id){return update(Uninstall,id);}
 int main(){
     using namespace console;
     setvbuf(stdout,nullptr,_IONBF,0);
-    utsname sys{};uname(&sys);printf("Doodle 0.3 %s %s %s PID=%d\n",sys.sysname,sys.release,sys.machine,getpid());
+    utsname sys{};uname(&sys);printf("Doodle 0.4 %s %s %s PID=%d\n",sys.sysname,sys.release,sys.machine,getpid());
     try {
         if(doodle_devices()!=0)throw runtime_error(strerror(errno));
         // sysfs can publish dev_t while virtio_console is still registering the port.

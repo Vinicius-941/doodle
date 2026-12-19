@@ -34,6 +34,7 @@ public:
                           ImageProvider image = {});
     void beginFrame(double elapsedSeconds);
     void endFrame();
+    std::size_t triangles() const;
     std::size_t drawCalls() const;
     std::size_t terrainDrawCalls() const;
 

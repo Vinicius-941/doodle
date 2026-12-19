@@ -54,7 +54,41 @@ struct CommandIn:streambuf {
         setg(line.data(),line.data(),line.data()+line.size());return traits_type::to_int_type(line[0]);
     }
 };
+#include "voxels.h"
 static void setupVideo(VM& vm,int scale) {
+    // A regular atlas, either a single animation frame or a culled row-major map.
+    for(bool grid:{false,true})vm.addNative(grid?"draw_tilemap":"draw_frame",[scale,grid](Instance&,Args& a){
+        if(a.size()!=(grid?9:8))throw runtime_error("atlas: argumentos insuficientes ou extras");
+        const auto& file=std::get<string>(a.at(0));
+        int cols=voxelInt(a.at(1),1,1024),rows=voxelInt(a.at(2),1,1024);
+        int offset=grid?5:4;
+        double x=argNum(a,offset)*scale,y=argNum(a,offset+1)*scale;
+        double w=argNum(a,offset+2)*scale,h=argNum(a,offset+3)*scale;
+        if(!(w>0&&h>0&&isfinite(w)&&isfinite(h)&&isfinite(x)&&isfinite(y))||file.size()>512)
+            throw runtime_error("atlas: dimensoes invalidas");
+        int visible=0;
+        auto emit=[&](double left,double top,const Value& item){
+            if(left>=640||top>=360||left+w<=0||top+h<=0)return;
+            int index=voxelInt(item,-1,cols*rows-1);
+            if(index<0)return;
+            if(++visible>16384)throw runtime_error("atlas: mais de 16384 sprites visiveis");
+            Draw d{Image};d.x=left;d.y=top;d.w=w;d.h=h;
+            d.align=2;d.color=index;d.other=(cols<<16)|rows;
+            draw(d,file);
+        };
+        if(grid){
+            const Array& tiles=voxelArray(a.at(3));int stride=voxelInt(a.at(4),1,65535);
+            if(tiles.size()%stride)throw runtime_error("tilemap: linha incompleta");
+            size_t n=tiles.size()/stride;
+            auto first=[](double origin,double step,double limit){return size_t(clamp(floor(-origin/step),0.,limit));};
+            for(size_t j=first(y,h,n);j<n&&y+j*h<360;++j)
+                for(size_t i=first(x,w,stride);i<size_t(stride)&&x+i*w<640;++i)
+                    emit(x+i*w,y+j*h,tiles[j*stride+i]);
+        }else emit(x,y,a.at(3));
+        return Value(double(visible));
+    });
+    vm.addNative("voxel_column",voxelColumn);
+    vm.addNative("draw_voxels",drawVoxels);
     registerRenderBindings(vm,[](const string& file){return query(Exists,file).u()!=0;},
       [scale](const RenderCommand& c) {
         Draw d{static_cast<Cmd>(int(c.kind))};
@@ -65,7 +99,7 @@ static void setupVideo(VM& vm,int scale) {
         draw(d,c.textOrAsset);
       }, [scale](const string& s,double n){Packet b;b.s(s);b.put(n*scale);return rpc(Measure,b).get<double>()/scale;});
     for(string name:{"camera_set","camera_set_ortho","light_ambient","light_directional","light_point",
-        "light_spot","draw_mesh","draw_mesh_mix","draw_terrain","shader_set"}) {
+        "fog_set","light_spot","draw_mesh","draw_mesh_mix","draw_terrain","shader_set"}) {
         vm.addNative(name,[name](Instance&,Args& a){
             screen->put(Draw{ThreeD});screen->s(name);screen->u(a.size());
             for(auto& v:a)screen->val(v);
@@ -131,14 +165,27 @@ void runDoo(){
     tick();
     while(!scene.empty()&&scene.front()->alive&&!(ui::held&(1u<<BTN_HOME))){
         const double start=ui::now;
+        double begin=clockNow();
         if(timeScale>0)tickAlarms(vm,scene);
         for(size_t i=0,n=scene.size();i<n;i++)if(scene[i]->alive)vm.call(*scene[i],"step");
         physicsStep(vm,scene,ui::dt*timeScale);
+        double drawn=clockNow();logicMs=(drawn-begin)*1000;
         for(size_t i=0,n=scene.size();i<n;i++)if(scene[i]->alive)vm.call(*scene[i],"draw");
         for(size_t i=0,n=scene.size();i<n;i++)if(!scene[i]->alive)vm.call(*scene[i],"destroy");
         if(!scene.front()->alive)break;
         scene.erase(remove_if(scene.begin(),scene.end(),[](auto& i){return !i->alive;}),scene.end());
-        tracker->update();present();
+        tracker->update();drawMs=(clockNow()-drawn)*1000;present();
+        if(paused){
+            double pauseStart=clockNow();
+            while(paused && !(ui::held&(1u<<BTN_HOME))){
+                ui::clear(0xfffae8);
+                ui::text(ui::cfg.english?"Paused":"Pausa",320,108,38,0x613700);
+                ui::text(ui::cfg.english?"A   Resume       HOME   Exit":"A   Continuar       HOME   Sair",320,181,22,0x854900);
+                ui::text("F3   Monitor       F12   PNG",320,225,17,0x965600);
+                usleep(16000);tick();present();
+            }
+            pauseSeconds+=clockNow()-pauseStart;ui::pressed=0;tick();ui::dt=.016;continue;
+        }
         tick();
         if(fps>0){
             double rem=1/fps-(ui::now-start);

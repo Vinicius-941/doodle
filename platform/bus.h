@@ -48,7 +48,7 @@ struct Packet {
         }
     }
 };
-enum Request : uint32_t {Hello=1,List,Install,Uninstall,Enter,Leave,SaveRead,SaveWrite,GetConfig,SetConfig,Video,Measure,Heightmap,Audio,Debug,Log,Quit,Exists};
+enum Request : uint32_t {Hello=1,List,Install,Uninstall,Enter,Leave,SaveRead,SaveWrite,GetConfig,SetConfig,Video,Measure,Heightmap,Audio,Debug,Log,Quit,Exists,PauseTime};
 enum Cmd : uint8_t { Clear, Rect, Gradient, Image, Text, ThreeD, Line };
 #pragma pack(push,1)
 struct Draw { Cmd kind; float x=0,y=0,w=0,h=0; uint32_t color=0,other=0; float alpha=1,alpha2=1; int32_t align=0; };

@@ -17,6 +17,7 @@ public:
     Value three(const std::string& name, std::vector<Value>& args);
     double measure(const std::string& label, double size);
     void present(const std::string& capturePng);
+    unsigned triangles() const;
     void reset();
 
 private:

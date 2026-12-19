@@ -51,16 +51,16 @@ struct Texture {
         auto pixels = doodle::sdl::packedRgba(surface);
         allocate(surface->w,surface->h,pixels.data(),repeat);
     }
-    void quad(float x, float y, float w, float h, bool flip = false) const {
+    void quad(float x, float y, float w, float h, bool flip = false,float l=0,float t=0,float r=1,float b=1) const {
         if (!id || !w || !h) return;
-        const float top = flip ? 1.f : 0.f;
+        const float top=flip?b:t, bottom=flip?t:b;
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D,id);
         glBegin(GL_QUADS);
-        glTexCoord2f(0,top); glVertex2f(x,y);
-        glTexCoord2f(1,top); glVertex2f(x+w,y);
-        glTexCoord2f(1,1-top); glVertex2f(x+w,y+h);
-        glTexCoord2f(0,1-top); glVertex2f(x,y+h);
+        glTexCoord2f(l,top); glVertex2f(x,y);
+        glTexCoord2f(r,top); glVertex2f(x+w,y);
+        glTexCoord2f(r,bottom); glVertex2f(x+w,y+h);
+        glTexCoord2f(l,bottom); glVertex2f(x,y+h);
         glEnd();
         glDisable(GL_TEXTURE_2D);
     }
@@ -274,6 +274,7 @@ GPU::GPU(SDL_Window* window, Resources& resources, Context context)
     : impl(std::make_unique<Impl>(window,resources,std::move(context))) {}
 GPU::~GPU() = default;
 
+unsigned GPU::triangles() const { return impl->renderer->canvas.triangles(); }
 void GPU::reset() {
     impl->renderer->canvas.endFrame();
     impl->renderer.reset();
@@ -329,6 +330,16 @@ void GPU::draw(const bus::Draw& c,const std::string& label) {
     case bus::Image: {
         auto& t=impl->image(label);
         if (!t.id) return;
+        if(c.align==2){
+            unsigned cols=c.other>>16, rows=c.other&65535;
+            if(!cols||!rows||cols>unsigned(t.w)||rows>unsigned(t.h)||c.color>=cols*rows||t.w%cols||t.h%rows)
+                throw std::runtime_error("Grade incompatível com a textura");
+            float u=float(c.color%cols)/cols,v=float(c.color/cols)/rows;
+            float du=.5f/t.w,dv=.5f/t.h;
+            color(0xffffff,c.alpha);
+            t.quad(x,y,w,h,false,u+du,v+dv,u+1.f/cols-du,v+1.f/rows-dv);
+            break;
+        }
         if (c.align==1) {
             const float scale=std::min(w/t.w,h/t.h);
             w=scale*t.w; h=scale*t.h; x-=w/2; y-=h/2;

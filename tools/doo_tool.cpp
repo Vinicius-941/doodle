@@ -72,7 +72,7 @@ static void registerCompileEnvironment(VM& vm) {
         "button_check_released", "direction_x", "direction_y", "audio_listener", "audio_play_at", "audio_stop_sound",
         "audio_play_loop", "audio_play_sound", "audio_play_tone", "audio_source_play", "audio_source_stop", "centered",
         "button_check", "button_check_pressed", "button_key", "button_name", "camera_set", "camera_set_ortho",
-        "clock_date", "clock_time", "delta_time", "delta_time_real", "draw_mesh", "draw_mesh_mix", "draw_terrain",
+        "clock_date", "clock_time", "delta_time", "delta_time_real", "draw_tilemap", "draw_frame", "voxel_column", "draw_voxels", "fog_set", "draw_mesh", "draw_mesh_mix", "draw_terrain",
         "draw_clear", "draw_gradient", "draw_rectangle", "draw_sprite", "draw_text", "game_info", "game_installed",
         "game_list", "game_save_data", "game_size", "game_title", "heightmap_read", "instance_create",
         "light_ambient", "light_directional", "light_point", "light_spot", "look_x", "look_y", "make_color_rgb",

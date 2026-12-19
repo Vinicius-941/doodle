@@ -11,6 +11,7 @@ class LinuxAudio final : public doodle::platform::Audio {
 public:
     explicit LinuxAudio(doodle::platform::Resources& resources);
     ~LinuxAudio() override;
+    void pause(bool on){if(device)SDL_PauseAudioDevice(device,on?1:0);}
     int submit(const doodle::platform::AudioEvent& event) override;
 private:
     struct Voice { std::vector<float> samples; std::size_t cursor=0; double gain=1, pan=0; bool loop=false; };

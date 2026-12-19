@@ -62,7 +62,7 @@ static std::vector<Token> lex(const std::string& s, const std::string& file) {
 
 // ---------- parser -> AST ----------
 
-enum class K { Lit, Name, Member, Index, Call, Array, Unary, Binary, Var, Assign, If, While, For, Return, Block, Expr, With, Break, Continue, Ternary, Struct };
+enum class K { Lit, Name, Member, Index, Call, Array, Unary, Binary, Var, Assign, If, While, For, ForEach, Return, Block, Expr, With, Break, Continue, Ternary, Struct };
 
 // Generic AST node. kids layout per kind:
 //   Member: [obj] text=member   Index: [arr, i]   Call: [callee, args...]   Unary/Binary: operands, text=op
@@ -156,6 +156,21 @@ struct Parser {
         if (accept("for")) {
             auto n = node(K::For);
             expect("(");
+            // for (item in lista) ou for (indice, item in lista).
+            if (peek().kind == Token::Ident && (t[p+1].text == "in" || t[p+1].text == ",")) {
+                n->kind = K::ForEach;
+                n->text = ident();
+                if (accept(",")) {
+                    n->kids.push_back(node(K::Name, n->text));
+                    n->text = ident();
+                    if (n->kids.front()->text == n->text) throw err("índice e item precisam de nomes distintos");
+                } else n->kids.push_back(nullptr);
+                expect("in");
+                n->kids.push_back(expr());
+                expect(")");
+                n->kids.push_back(statement());
+                return n;
+            }
             n->kids.push_back(is(";") ? nullptr : simple());
             expect(";");
             n->kids.push_back(is(";") ? nullptr : expr());
@@ -439,6 +454,55 @@ struct Codegen {
             apontar(l.saidas, here());
             break;
         }
+        case K::ForEach: {
+            size_t mark = scope.size();
+            expr(n->kids[1].get());
+            int list = declare(" for.list"), cursor = declare(" for.cursor"), count = declare(" for.count");
+            emit(OP_SET_LOCAL, list);
+            emit(OP_GET_LOCAL, list);
+            native("array_length", 1);
+            emit(OP_SET_LOCAL, count);
+            emit(OP_CONST, constant(Value(0.0)));
+            emit(OP_SET_LOCAL, cursor);
+            int top = here();
+            emit(OP_GET_LOCAL, cursor);
+            emit(OP_GET_LOCAL, count);
+            emit(OP_LT);
+            int end = jump(OP_JF);
+            // A remoção de elementos encurta o laço. Inserções não aumentam o limite inicial.
+            emit(OP_GET_LOCAL, cursor);
+            emit(OP_GET_LOCAL, list);
+            native("array_length", 1);
+            emit(OP_LT);
+            int shortEnd = jump(OP_JF);
+            if (n->kids[0]) {
+                emit(OP_GET_LOCAL, cursor);
+                emit(OP_SET_LOCAL, declare(n->kids[0]->text));
+            }
+            emit(OP_GET_LOCAL, list);
+            emit(OP_GET_LOCAL, cursor);
+            emit(OP_INDEX);
+            int item = declare(n->text);
+            emit(OP_SET_LOCAL, item);
+            lacos.emplace_back();
+            stmt(n->kids[2].get());
+            Laco l = std::move(lacos.back());
+            lacos.pop_back();
+            apontar(l.voltas, here());
+            line = n->line;
+            emit(OP_GET_LOCAL, cursor);
+            emit(OP_CONST, constant(Value(1.0)));
+            emit(OP_ADD);
+            emit(OP_SET_LOCAL, cursor);
+            emit(OP_JMP, top);
+            patch(end);
+            patch(shortEnd);
+            apontar(l.saidas, here());
+            emit(OP_NIL); emit(OP_SET_LOCAL, list);
+            emit(OP_NIL); emit(OP_SET_LOCAL, item);
+            scope.resize(mark);
+            break;
+        }
         case K::For: {
             size_t mark = scope.size();
             if (n->kids[0]) stmt(n->kids[0].get());
@@ -606,6 +670,10 @@ struct Codegen {
     void native(const std::string& name, int argc) {
         auto it = vm.nativeIndex.find(name);
         if (it == vm.nativeIndex.end()) throw err("função desconhecida '" + name + "'");
+        int expected = name == "array_sum" || name == "array_reverse" ? 1 :
+                       name == "approach" || name == "smoothstep" || name == "wrap" ? 3 : -1;
+        if (expected >= 0 && argc != expected)
+            throw err(name + "() espera " + std::to_string(expected) + " argumento(s), recebeu " + std::to_string(argc));
         if (!privileged && nativaDoFirmware(name)) throw err("'" + name + "' é exclusiva do firmware");  // jogo não instala jogo
         emit(OP_NATIVE, it->second);
         emit(argc);

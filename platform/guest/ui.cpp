@@ -4,10 +4,36 @@
 #include <cmath>
 #include <cstdio>
 #include <utility>
+#include <sstream>
+#include <map>
 
 namespace ui {
 namespace {
-enum class Page { Home, Store, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access };
+enum class Page { Home, Store, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity };
+struct Usage {
+    uint64_t milliseconds=0, order=0;
+    bool favorite=false;
+};
+std::map<string,Usage> usage;
+uint64_t sequence=0;
+bool favoritesOnly=false;
+std::vector<string> recent;
+string duration(uint64_t ms) {
+    auto sec=ms/1000;
+    if(sec<60) return std::to_string(sec)+" s";
+    return (sec>=3600 ? std::to_string(sec/3600)+" h " : "")+std::to_string(sec/60%60)+" min";
+}
+void refreshActivity() {
+    recent.clear();
+    for(const auto& g:library) {
+        auto it=usage.find(g.id);
+        if(it!=usage.end() && (favoritesOnly?it->second.favorite:it->second.order!=0))
+            recent.push_back(g.id);
+    }
+    std::stable_sort(recent.begin(),recent.end(),[](const string& a,const string& b){
+        return usage.at(a).order>usage.at(b).order;
+    });
+}
 struct State {
     Page page = Page::Home;
     bool boot = true, fromStore = false, waitRelease = false;
@@ -123,6 +149,13 @@ void openOrInstall(const Game& game) {
     }
 }
 void carouselInput(bool shop, int horizontal) {
+    if (!shop && down(BTN_SELECT)) {
+        favoritesOnly=false;
+        refreshActivity();
+        page(Page::Activity);
+        click();
+        return;
+    }
     const int count = shop ? int(catalog.size()) : int(library.size())+2;
     if (shop && down(BTN_B)) { page(Page::Home); return; }
     if (!count) return;
@@ -207,6 +240,46 @@ void carousel(bool shop) {
     }
 }
 
+void activityInput(int dx,int dy) {
+    if(down(BTN_B)) { page(Page::Home); return; }
+    if(dx || down(BTN_SELECT)) {
+        favoritesOnly=!favoritesOnly;
+        refreshActivity();
+        s.row=0;
+        click();
+        return;
+    }
+    if(recent.empty())return;
+    if(dy){s.row=wrap(s.row+dy,int(recent.size()));click();}
+    if(down(BTN_A)) {
+        const auto& id=recent[s.row];
+        for(int i=0;i<int(library.size());++i)if(library[i].id==id)s.home=i;
+        page(Page::Home);
+        launch(id);
+    }
+}
+void activity() {
+    header("clock",favoritesOnly?tr("Favoritos","Favorites"):tr("Recentes","Recent"),
+        tr("Tempo de jogo","Time played"));
+    const int count=int(recent.size());
+    if(!count)text(favoritesOnly?tr("Use Y na ficha para favoritar.","Press Y in details to add favorites."):
+        tr("Abra um jogo para começar.","Launch a game to get started."),320,159,size(20,24),c.detail);
+    const int first=std::clamp(s.row-2,0,std::max(0,count-5));
+    for(int i=first;i<std::min(count,first+5);++i){
+        const auto& id=recent[i];
+        auto* g=findGame(library,id);
+        if(!g)continue;
+        int y=66+(i-first)*47;
+        if(i==s.row)tile(28,y,584,44,c.selected);
+        int color=i==s.row?c.onSelected:c.ink;
+        image(cover(*g,false),71,y+22,64,36);
+        text(title(*g),116,y+6,size(19,22),color,0,333);
+        text(duration(usage.at(id).milliseconds),600,y+7,size(18,21),color,2,143);
+    }
+    if(count)key(32,316,"A",tr("Jogar","Play"),150);
+    text(favoritesOnly?"<  "+string(tr("Recentes","Recent"))+"  >":"<  "+string(tr("Favoritos","Favorites"))+"  >",320,315,size(18,21),c.ink);
+    key(493,316,"B",tr("Voltar","Back"),133);
+}
 void lines(string value, int y, int limit, int rows, int font) {
     for (auto& ch : value) if (ch=='\n'||ch=='\r'||ch=='\t') ch=' ';
     for (int row=0;row<rows && !value.empty();++row) {
@@ -243,6 +316,13 @@ void detailsInput() {
         return;
     }
     if (down(BTN_B)) { page(back); return; }
+    if (down(BTN_Y) && installed) {
+        auto& item=usage[s.detailId];
+        item.favorite=!item.favorite;
+        saveConfig();
+        accept();
+        return;
+    }
     if (down(BTN_X) && installed) { page(Page::Delete); return; }
     if (down(BTN_A)) {
         if (s.fromStore) openOrInstall(*game);
@@ -263,10 +343,19 @@ void details() {
         key(368,302,"B",tr("Cancelar","Cancel"),192);
         return;
     }
-    image(cover(*game,s.fromStore),320,82,222,122);
-    text(title(*game),320,154,size(25,29),c.ink,1,565);
-    text(metadata(*game),320,194,size(16,19),c.detail);
-    lines(game->description,228,size(57,48),3,size(17,20));
+    image(cover(*game,s.fromStore),320,67,188,103);
+    text(title(*game),320,123,size(25,29),c.ink,1,565);
+    string info=metadata(*game);
+    auto it=usage.find(game->id);
+    if(it!=usage.end()&&it->second.order)
+        info+="   ·   "+string(tr("Tempo de jogo","Time played"))+"  "+duration(it->second.milliseconds);
+    text(info,320,166,size(16,19),c.detail,1,562);
+    lines(game->description,198,size(57,48),3,size(17,20));
+    if(installed) {
+        bool fav=it!=usage.end()&&it->second.favorite;
+        key(32,278,"Y",fav?tr("Desfavoritar","Unfavorite"):tr("Favoritar","Favorite"),219);
+        text(tr("Select na tela inicial para recentes","Select on Home for recent games"),608,279,size(16,19),c.detail,2,350);
+    }
     key(32,316,"A",s.fromStore ? action(*game) : tr("Jogar","Play"),194);
     if (installed) key(245,316,"X",tr("Remover","Remove"),210);
     key(493,316,"B",tr("Voltar","Back"),133);
@@ -457,7 +546,7 @@ Option setting(int i) {
 }
 void settings() {
     switch (s.page) {
-    case Page::Settings:header("gear",tr("Configurações","Settings"),"Doodle 0.3");break;
+    case Page::Settings:header("gear",tr("Configurações","Settings"),"Doodle 0.4");break;
     case Page::Clock:header("clock",tr("Data e hora","Date and time"));break;
     case Page::Calendar:header("clock",tr("Ajuste manual","Set manually"),date(s.edit)+"  "+timeOfDay(s.edit));break;
     case Page::Sound:header("speaker-high",tr("Áudio","Audio"));break;
@@ -509,6 +598,33 @@ void settings() {
 }
 } // namespace
 
+// The original v3 settings prefix remains readable by earlier firmware.
+void loadActivity(const string& suffix) {
+    if(suffix.empty())return;
+    std::istringstream in(suffix);
+    string tag,id;
+    if(!(in>>tag)||tag!="PLAY1")return;
+    Usage item;
+    while(in>>id>>item.milliseconds>>item.order>>item.favorite){
+        if(id.size()>128 || item.order>1000000000000ULL || item.milliseconds>1000000000000000ULL)continue;
+        sequence=std::max(sequence,item.order);
+        usage[id]=item;
+    }
+}
+string saveActivity() {
+    std::ostringstream out;
+    out<<"PLAY1\n";
+    for(const auto& p:usage)if(p.second.order||p.second.favorite)
+        out<<p.first<<' '<<p.second.milliseconds<<' '<<p.second.order<<' '<<p.second.favorite<<'\n';
+    return out.str();
+}
+void recordPlay(const string& id,double seconds) {
+    if(id.empty()||!std::isfinite(seconds)||seconds<0)return;
+    auto& item=usage[id];
+    item.milliseconds+=uint64_t(seconds*1000);
+    item.order=++sequence;
+    saveConfig();
+}
 void frame() {
     if (s.since<0) s.since=now;
     if (s.boot && !cfg.reduce && !pressed && now-s.since<1.37) {
@@ -531,6 +647,7 @@ void frame() {
         const int dx=(b==BTN_RIGHT)-(b==BTN_LEFT);
         const int dy=(b==BTN_DOWN)-(b==BTN_UP);
         if (s.page==Page::Home || s.page==Page::Store) carouselInput(s.page==Page::Store,dx);
+        else if (s.page==Page::Activity) activityInput(dx,dy);
         else if (s.page==Page::Details || s.page==Page::Delete) detailsInput();
         else settingsInput(dx,dy);
     }
@@ -545,6 +662,7 @@ void frame() {
     }
     clear(c.paper);
     if (s.page==Page::Home || s.page==Page::Store) carousel(s.page==Page::Store);
+    else if (s.page==Page::Activity) activity();
     else if (s.page==Page::Details || s.page==Page::Delete) details();
     else settings();
 }

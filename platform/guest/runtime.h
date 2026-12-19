@@ -24,4 +24,7 @@ void runGame(const string& id);
 void runDoo();
 void draw(const Draw& item,const string& label={});
 void tick();
+double clockNow();
+extern double logicMs,drawMs,pauseSeconds;
+extern bool paused;
 }

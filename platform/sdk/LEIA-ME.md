@@ -1,6 +1,8 @@
-# Doodle 0.3 D · Primeiro jogo com Doo
+# Doodle 0.4 D · Primeiro jogo com Doo
 
 Extraia todo o pacote em uma pasta gravável no Windows. Abra o PowerShell nessa pasta, ao lado de `doodle.exe` e `doo.cmd`. Use o editor de texto que preferir. Os comandos usam o Windows PowerShell e o compilador distribuído no SDK. O fluxo é local e funciona sem conta.
+
+Consulte também [Doo 0.4](Doo04.md) e [desempenho e gráficos](Desempenho.md).
 
 ## Crie um projeto 2D
 

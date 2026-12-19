@@ -1,4 +1,4 @@
-# Doodle 0.3 para Windows x64
+# Doodle 0.4 para Windows x64
 
 Extraia a pasta inteira em um local com permissão de escrita. Abra **doodle.exe** e aguarde o Linux iniciar. A janela usa OpenGL. Em caso de falha, consulte failure.log, boot.log, qemu.log e console.log nessa pasta. Não execute a partir do visualizador de ZIP.
 
@@ -7,6 +7,14 @@ Use as setas para o direcional. Z, X, A e S correspondem a A, B, X e Y. Q e W s�
 O carrossel inclui Quadrado e Vale das Moedas, Configurações e Loja. Abra a loja com Z e instale DooCraft pelo catálogo local gratuito. S abre a ficha de um jogo. Para remover, pressione A na ficha e confirme. Saves ficam separados em saves/ e permanecem ao remover. Cada instalação extraída tem seus próprios dados. Não substitua a pasta de uma versão anterior.
 
 Na edição D, abra um terminal na pasta do programa e execute .\doo.cmd help. O guia em sdk/LEIA-ME.md mostra como criar, compilar e depurar um projeto. Para transferir um pacote entre instalações, feche o console e copie a pasta gerada em catalog/ID para catalog/ no destino. Abra a loja para validar e instalar.
+
+## Novidades da 0.4
+
+Na biblioteca, Select (Backspace) abre Recentes. Alterne com Favoritos usando esquerda ou direita. Y (S) abre a ficha. Pressione Y novamente para marcar ou desmarcar o favorito. A ficha mostra o tempo acumulado das sessões encerradas normalmente, incluindo carregamento e descontando a pausa do sistema.
+
+Durante uma partida, F3 alterna o monitor de desempenho. F4 ou Start + Select pausa o jogo e o áudio. A retoma e HOME encerra. A pausa mantém o jogo em RAM até você sair. F12 salva o quadro em screenshots/. No DooCraft, vire com esquerda e direita e segure Select com cima ou baixo para inclinar a câmera. Use Select com esquerda ou direita para andar de lado.
+
+O SDK inclui o comando profile e o guia sdk/Desempenho.md. A tecla F3 não limita a taxa de quadros. Os registros de desempenho só são gravados ao iniciar com --profile.
 
 ## Arquitetura e limites
 

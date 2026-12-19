@@ -128,6 +128,7 @@ struct Render3D::Impl {
     Vec3d ambient{0.35,0.35,0.4};
     std::vector<Light> lights;
     double time=0;
+    std::size_t triangles=0; float nearFog=0,farFog=0,fogRgb[4]={0,0,0,1};
     std::size_t calls=0;
     std::size_t terrainCalls=0;
     bool projectionReady=false;
@@ -227,12 +228,17 @@ struct Render3D::Impl {
     }
     void prepare() {
         if(!projectionReady) {
+            if(farFog>nearFog){
+                glEnable(GL_FOG);glFogi(GL_FOG_MODE,GL_LINEAR);glFogfv(GL_FOG_COLOR,fogRgb);
+                glFogf(GL_FOG_START,nearFog);glFogf(GL_FOG_END,farFog);
+            }
             glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LESS); glEnable(GL_LIGHTING); glEnable(GL_NORMALIZE);
             glEnable(GL_COLOR_MATERIAL); glColorMaterial(GL_FRONT_AND_BACK,GL_AMBIENT_AND_DIFFUSE);
             setProjection();
         }
     }
     void restore2D() {
+        glDisable(GL_FOG);
         if(shadersOk)shaderApi.use(0);glDisable(GL_TEXTURE_2D); glDisable(GL_DEPTH_TEST); glDisable(GL_LIGHTING);
         glDisable(GL_CULL_FACE); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         glColor4f(1,1,1,1);
@@ -246,6 +252,8 @@ struct Render3D::Impl {
         glNormal3d(v.normal.x,v.normal.y,v.normal.z); glTexCoord2d(v.u,v.v); glVertex3d(v.pos.x,v.pos.y,v.pos.z);
     }
     void emitPrimitive(int mesh) {
+        constexpr unsigned tris[]={12,360,72,756,2};
+        if(mesh>=0&&mesh<5)triangles+=tris[mesh];
         constexpr int slices=18, stacks=10;
         if(mesh==0) { // unit cube
             const Vec3d normals[6]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
@@ -289,7 +297,7 @@ struct Render3D::Impl {
     }
     void drawModel(const Model& m,Vec3d pos,Vec3d rot,Vec3d scale,Vec3d tint,double alpha,unsigned overrideTexture) {
         prepare(); glPushMatrix(); glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);
-        for(const auto& part:m.parts) { const unsigned tex=overrideTexture?overrideTexture:part.texture; setTextureUniform(tex!=0);glColor4d(part.rgb.x*tint.x,part.rgb.y*tint.y,part.rgb.z*tint.z,alpha); if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(const auto& v:part.vertices)vertex(v);glEnd(); }
+        for(const auto& part:m.parts) { triangles+=part.vertices.size()/3; const unsigned tex=overrideTexture?overrideTexture:part.texture; setTextureUniform(tex!=0);glColor4d(part.rgb.x*tint.x,part.rgb.y*tint.y,part.rgb.z*tint.z,alpha); if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(const auto& v:part.vertices)vertex(v);glEnd(); }
         glDisable(GL_TEXTURE_2D);glPopMatrix();
     }
     void drawPrimitive(int mesh,Vec3d pos,Vec3d rot,Vec3d scale,Vec3d tint,double alpha,unsigned tex) {
@@ -336,7 +344,7 @@ struct Render3D::Impl {
         if(mask) { glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthFunc(GL_LEQUAL); }
         glBegin(GL_TRIANGLES);
         for(std::size_t i=0;i+1<rows;++i) for(std::size_t j=0;j+1<cols;++j) {
-            vertex(i,j,mask);vertex(i+1,j,mask);vertex(i,j+1,mask);
+            triangles+=2;vertex(i,j,mask);vertex(i+1,j,mask);vertex(i,j+1,mask);
             vertex(i,j+1,mask);vertex(i+1,j,mask);vertex(i+1,j+1,mask);
         }
         glEnd();
@@ -351,10 +359,11 @@ Render3D::Render3D(Render3D&&) noexcept=default;
 Render3D& Render3D::operator=(Render3D&&) noexcept=default;
 
 void Render3D::beginFrame(double elapsedSeconds) {
-    impl->time=elapsedSeconds; impl->calls=0; impl->terrainCalls=0; impl->camera=Camera{}; impl->ambient={0.35,0.35,0.4}; impl->lights.clear(); impl->projectionReady=false;impl->activeShader=impl->shadersOk?&impl->shaders.at("padrao"):nullptr;impl->ps1=false;
+    impl->triangles=0;impl->farFog=0;impl->time=elapsedSeconds; impl->calls=0; impl->terrainCalls=0; impl->camera=Camera{}; impl->ambient={0.35,0.35,0.4}; impl->lights.clear(); impl->projectionReady=false;impl->activeShader=impl->shadersOk?&impl->shaders.at("padrao"):nullptr;impl->ps1=false;
     impl->restore2D();
 }
 void Render3D::endFrame() { impl->restore2D(); }
+std::size_t Render3D::triangles() const {return impl->triangles;}
 std::size_t Render3D::drawCalls() const { return impl->calls; }
 std::size_t Render3D::terrainDrawCalls() const { return impl->terrainCalls; }
 
@@ -370,6 +379,14 @@ void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,Pr
     vm.addNative("light_point",[this,addLight](Instance&,std::vector<Value>& a){addLight(1,vectorArg(a,0,"light_point"),{},static_cast<std::uint32_t>(number(a,1,"light_point",0)),number(a,2,"light_point",20),0,number(a,3,"light_point",1));return Value();});
     vm.addNative("light_spot",[this,addLight](Instance&,std::vector<Value>& a){addLight(2,vectorArg(a,0,"light_spot"),vectorArg(a,1,"light_spot"),static_cast<std::uint32_t>(number(a,2,"light_spot",0)),number(a,3,"light_spot",20),number(a,4,"light_spot",45),number(a,5,"light_spot",1));return Value();});
     vm.addNative("shader_set",[this](Instance&,std::vector<Value>& a){const auto* name=a.empty()?nullptr:std::get_if<std::string>(&a[0]);if(!impl->shadersOk)return Value(false);if(!name)throw std::runtime_error("shader_set espera nome");impl->selectShader(*name);glShadeModel(impl->ps1?GL_FLAT:GL_SMOOTH);impl->projectionReady=false;return Value(true);});
+    vm.addNative("fog_set",[this](Instance&,std::vector<Value>& a){
+        auto start=number(a,0,"fog_set",0),end=number(a,1,"fog_set",0);
+        if(!std::isfinite(start)||!std::isfinite(end)||start<0||end<start)throw std::runtime_error("fog_set: intervalo inválido");
+        auto rgb=color(static_cast<unsigned>(number(a,2,"fog_set",0xffffff)));
+        impl->nearFog=start;impl->farFog=end;
+        impl->fogRgb[0]=rgb.x;impl->fogRgb[1]=rgb.y;impl->fogRgb[2]=rgb.z;
+        return Value();
+    });
     vm.addNative("draw_mesh",[this](Instance&,std::vector<Value>& a){
         if(a.size()<4)throw std::runtime_error("draw_mesh espera malha, posição, rotação e escala");
         const bool isModel=std::holds_alternative<std::string>(a[0]);
@@ -391,7 +408,7 @@ void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,Pr
         const Vec3d pos=vectorArg(a,3,"draw_mesh_mix"),rot=vectorArg(a,4,"draw_mesh_mix");Vec3d scale;if(auto p=std::get_if<Vec3>(&a[5]))scale={p->x,p->y,p->z};else{double s=number(a,5,"draw_mesh_mix",1);scale={s,s,s};}
         const auto tint=color(static_cast<std::uint32_t>(number(a,6,"draw_mesh_mix",0xFFFFFF)));const unsigned tex=a.size()>7&&impl->texture?impl->texture(stringArg(a,7,"draw_mesh_mix")):0;
         impl->prepare();glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);
-        for(std::size_t p=0;p<left.parts.size();++p){if(left.parts[p].vertices.size()!=right.parts[p].vertices.size())throw std::runtime_error("malhas incompatíveis para draw_mesh_mix");const auto id=tex?tex:left.parts[p].texture;const auto& material=left.parts[p].rgb;impl->setTextureUniform(id!=0);glColor3d(tint.x*material.x,tint.y*material.y,tint.z*material.z);if(id){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,id);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(std::size_t i=0;i<left.parts[p].vertices.size();++i){const auto& x=left.parts[p].vertices[i];const auto& y=right.parts[p].vertices[i];glNormal3d(x.normal.x+(y.normal.x-x.normal.x)*t,x.normal.y+(y.normal.y-x.normal.y)*t,x.normal.z+(y.normal.z-x.normal.z)*t);glTexCoord2d(x.u,x.v);glVertex3d(x.pos.x+(y.pos.x-x.pos.x)*t,x.pos.y+(y.pos.y-x.pos.y)*t,x.pos.z+(y.pos.z-x.pos.z)*t);}glEnd();}glDisable(GL_TEXTURE_2D);glPopMatrix();++impl->calls;impl->restore2D();return Value();
+        for(std::size_t p=0;p<left.parts.size();++p){impl->triangles+=left.parts[p].vertices.size()/3;if(left.parts[p].vertices.size()!=right.parts[p].vertices.size())throw std::runtime_error("malhas incompatíveis para draw_mesh_mix");const auto id=tex?tex:left.parts[p].texture;const auto& material=left.parts[p].rgb;impl->setTextureUniform(id!=0);glColor3d(tint.x*material.x,tint.y*material.y,tint.z*material.z);if(id){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,id);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(std::size_t i=0;i<left.parts[p].vertices.size();++i){const auto& x=left.parts[p].vertices[i];const auto& y=right.parts[p].vertices[i];glNormal3d(x.normal.x+(y.normal.x-x.normal.x)*t,x.normal.y+(y.normal.y-x.normal.y)*t,x.normal.z+(y.normal.z-x.normal.z)*t);glTexCoord2d(x.u,x.v);glVertex3d(x.pos.x+(y.pos.x-x.pos.x)*t,x.pos.y+(y.pos.y-x.pos.y)*t,x.pos.z+(y.pos.z-x.pos.z)*t);}glEnd();}glDisable(GL_TEXTURE_2D);glPopMatrix();++impl->calls;impl->restore2D();return Value();
     });
     vm.addNative("heightmap_read",[this](Instance&,std::vector<Value>& a){
         const std::string path=stringArg(a,0,"heightmap_read");

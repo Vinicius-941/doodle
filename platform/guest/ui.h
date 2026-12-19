@@ -31,6 +31,9 @@ void image(string path,double cx,double cy,double w,double h,double alpha=1); //
 void text(string label,double x,double top,int size,int rgb,int align=1,int maxWidth=620,double alpha=1); // align 0 left 1 center 2 right. size TTF px
 void tone(int hz,int ms);
 void saveConfig(); // also update applied settings
+void loadActivity(const string& suffix);
+string saveActivity();
+void recordPlay(const string& id,double seconds);
 void launch(string id);
 bool install(string id);
 bool removeGame(string id);

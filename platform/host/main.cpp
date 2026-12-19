@@ -52,13 +52,15 @@ struct Media: doodle::platform::Resources{
 };
 struct Controls{
     SDL_GameController* pad=nullptr;
-    bool quit=false,monitor=false;
+    bool quit=false,monitor=false,shot=false,togglePause=false;
     unsigned key=0;
     void poll(){
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             if(e.type==SDL_QUIT)quit=true;
             if(e.type==SDL_KEYDOWN&&!e.key.repeat&&e.key.keysym.sym==SDLK_F3)monitor=!monitor;
+            if(e.type==SDL_KEYDOWN&&!e.key.repeat&&e.key.keysym.sym==SDLK_F12)shot=true;
+            if(e.type==SDL_KEYDOWN&&!e.key.repeat&&e.key.keysym.sym==SDLK_F4)togglePause=true;
             if(e.type==SDL_CONTROLLERDEVICEADDED&&!pad)pad=SDL_GameControllerOpen(e.cdevice.which);
             if(pad&&!SDL_GameControllerGetAttached(pad)){SDL_GameControllerClose(pad);pad=nullptr;}
         }
@@ -70,12 +72,13 @@ struct Controls{
     }
 };
 int wmain(int argc,wchar_t** argv){
-    bool hidden=false,debug=false;
+    bool hidden=false,debug=false,profile=false;
     int limit=0;string launch;map<int,unsigned> keys;map<int,string> captures;
     try{
         wchar_t exe[32768];GetModuleFileNameW(nullptr,exe,32768);fs::current_path(fs::path(exe).parent_path());
         for(int i=1;i<argc;i++){
             wstring arg=argv[i];
+            if(arg==L"--profile")profile=true;
             if(arg==L"--debug")debug=true;
             if(arg==L"--launch"&&i+1<argc)launch=fs::path(argv[++i]).u8string();
             if(arg==L"--script"&&i+1<argc){
@@ -90,7 +93,7 @@ int wmain(int argc,wchar_t** argv){
         if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER)!=0)throw runtime_error(SDL_GetError());
         SDL_InitSubSystem(SDL_INIT_AUDIO);IMG_Init(IMG_INIT_PNG);if(TTF_Init())throw runtime_error(TTF_GetError());
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
-        auto window=SDL_CreateWindow("Doodle 0.3",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|(hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN));
+        auto window=SDL_CreateWindow("Doodle 0.4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|(hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN));
         if(!window||!SDL_GL_CreateContext(window))throw runtime_error(SDL_GetError());
         SDL_GL_SetSwapInterval(0);
         if(auto icon=IMG_Load("firmware/doodle.png")){SDL_SetWindowIcon(window,icon);SDL_FreeSurface(icon);}
@@ -101,6 +104,14 @@ int wmain(int argc,wchar_t** argv){
         GPU gpu(window,media,[&]{return media.id.empty()?doodle::ProgramContext::firmware():doodle::ProgramContext::game(media.id);});
         QemuLink link;int frame=0;bool done=false;
         auto last=SDL_GetTicks64();
+        auto stamp=[](){return double(SDL_GetPerformanceCounter())*1000/SDL_GetPerformanceFrequency();};
+        double prev=0,elapsed=0,avFrame=0,avLogic=0,avCmd=0,avVideo=0,logicSum=0,drawSum=0,videoSum=0;
+        unsigned samples=0,oldMask=0;
+        double idle=0;
+        bool paused=false;
+        ofstream csv;
+        auto resetTiming=[&]{prev=elapsed=avFrame=avLogic=avCmd=avVideo=logicSum=drawSum=videoSum=samples=0;};
+        controls.monitor=profile||debug;
         while(!done){
             if(!link.ready(12)){
                 controls.poll();if(controls.quit)break;
@@ -117,8 +128,9 @@ int wmain(int argc,wchar_t** argv){
                 case Hello:{b.s(launch);b.u(debug);time_t t=time(nullptr);b.put(int64_t(t));tm local=*localtime(&t);b.u(int((_mkgmtime(&local)-t)/60));log<<"Linux connected\n";break;}
                 case List:b.u(disk.used());for(bool catalog:{false,true}){auto items=disk.list(catalog);b.u(items.size());for(auto& g:items){b.s(g.id);b.s(g.title);b.s(g.description);b.s(g.version);b.u(g.installed);b.u(g.bytes);}}break;
                 case Install:case Uninstall:{auto id=a.s();if(op==Install)disk.install(id);else disk.remove(id);log<<frame<<" disk "<<op<<" "<<id<<" used="<<disk.used()<<endl;gpu.reset();break;}
-                case Enter:{auto id=a.s();b.bytes=disk.launch(id);media.id=id;gpu.reset();log<<frame<<" enter "<<id<<"\n";break;}
-                case Leave:{log<<frame<<" home status="<<a.u()<<endl;media.id.clear();gpu.reset();doodle::platform::AudioEvent e;e.kind=decltype(e.kind)::Stop;audio.submit(e);break;}
+                case Enter:{auto id=a.s();b.bytes=disk.launch(id);media.id=id;resetTiming();gpu.reset();log<<frame<<" enter "<<id<<"\n";break;}
+                case PauseTime:idle=a.get<double>();break;
+                case Leave:{b.put(idle);idle=0;log<<frame<<" home status="<<a.u()<<endl;media.id.clear();paused=false;audio.pause(false);resetTiming();gpu.reset();doodle::platform::AudioEvent e;e.kind=decltype(e.kind)::Stop;audio.submit(e);break;}
                 case SaveRead:case SaveWrite:if(media.id.empty())throw runtime_error("namespace");
                     if(op==SaveRead)b.bytes=readRecord(save);else {persist(save,a.bytes);log<<"save "<<media.id<<" "<<a.bytes.size()<<endl;}break;
                 case GetConfig:try{b.bytes=readRecord("saves/system.cfg");}catch(...){b.bytes="bad";}break;
@@ -137,18 +149,50 @@ int wmain(int argc,wchar_t** argv){
                 case Quit:done=true;break;
                 case Video:{
                     ++frame;controls.poll();
-                    if(a.bytes.size()<20)throw runtime_error("frame");
-                    a.at=a.bytes.size()-20;double now=a.get<double>();auto used=a.u(),peak=a.u(),avail=a.u();a.at=0;
+                    double received=stamp();unsigned meshes=0,sprites=0;
+                    if(a.bytes.size()<36)throw runtime_error("frame");
+                    a.at=a.bytes.size()-36;double logic=a.get<double>(),cmd=a.get<double>();double now=a.get<double>();auto used=a.u(),peak=a.u(),avail=a.u();a.at=0;
                     gpu.begin(now);
-                    while(a.at<a.bytes.size()-20){
+                    while(a.at<a.bytes.size()-36){
                         auto c=a.get<Draw>();
-                        if(c.kind==ThreeD){auto name=a.s();vector<Value> args;for(unsigned n=a.u();n;n--)args.push_back(a.readVal());gpu.three(name,args);}
+                        if(c.kind==Image)++sprites;
+                        if(c.kind==ThreeD){auto name=a.s();if(name.rfind("draw_",0)==0)++meshes;vector<Value> args;for(unsigned n=a.u();n;n--)args.push_back(a.readVal());gpu.three(name,args);}
                         else gpu.draw(c,(c.kind==Image||c.kind==Text)?a.s():string());
                     }
-                    string cap=captures.count(frame)?captures[frame]:"";gpu.present(cap);
+                    string cap=captures.count(frame)?captures[frame]:"";if(controls.shot){
+                        fs::create_directories("screenshots");
+                        cap="screenshots/"+to_string(time(nullptr))+"-"+to_string(frame)+".png";controls.shot=false;
+                    }
+                    if((controls.monitor||(hidden&&(keys[frame]&8192)))&&!media.id.empty()&&!paused){
+                        bus::Draw bar{bus::Rect};bar.x=8;bar.y=57;bar.w=624;bar.h=49;bar.color=0x211707;bar.alpha=.95;gpu.draw(bar,"");
+                        bus::Draw label{bus::Text};label.x=18;label.y=57;label.h=16;label.color=0xffde62;label.w=604;
+                        char buf[192];
+                        snprintf(buf,sizeof buf,"%.1f FPS    %.1f ms     Step %.1f     Draw %.1f     Host %.1f ms",avFrame?1000/avFrame:0,avFrame,avLogic,avCmd,avVideo);
+                        gpu.draw(label,buf);label.y=81;label.h=14;label.color=0xfff8e3;
+                        snprintf(buf,sizeof buf,"3D  %u     Tri  %u     Sprites  %u     VirtIO  %.1f KiB     F4  Pause",meshes,gpu.triangles(),sprites,a.bytes.size()/1024.);
+                        gpu.draw(label,buf);
+                    }
+                    gpu.present(cap);
+                    double end=stamp(),ms=prev?end-prev:0,video=end-received;prev=end;
+                    if((profile||controls.monitor)&&!media.id.empty()&&!paused&&ms>0){
+                        elapsed+=ms;++samples;logicSum+=logic;drawSum+=cmd;videoSum+=video;
+                        if(elapsed>=400){
+                            avFrame=elapsed/samples;avLogic=logicSum/samples;avCmd=drawSum/samples;avVideo=videoSum/samples;
+                            elapsed=logicSum=drawSum=videoSum=samples=0;
+                        }
+                        if(profile){
+                            if(!csv.is_open()){csv.open("performance.csv");csv<<"frame,game,ms,step_ms,draw_ms,host_ms,bytes,meshes,triangles,sprites,ram,peak\n";}
+                            csv<<frame<<','<<media.id<<','<<ms<<','<<logic<<','<<cmd<<','<<video<<','<<a.bytes.size()<<','<<meshes<<','<<gpu.triangles()<<','<<sprites<<','<<used<<','<<peak<<'\n';
+                        }
+                    }
                     if(frame==1||!cap.empty()||frame%100==0)log<<frame<<" t="<<now<<" "<<media.id<<" bytes="<<used<<" peak="<<peak<<" availableKiB="<<avail<<" "<<cap<<endl;
                     unsigned mask=hidden?keys[frame]:controls.key;
-                    b.u(mask&8191);b.u(controls.pad!=nullptr);b.put(int64_t(time(nullptr)));b.u(controls.monitor||(mask&8192));b.u(controls.quit||frame==limit);
+                    bool chord=(mask&3072)==3072;
+                    if(!media.id.empty()&&(controls.togglePause||(chord&&(oldMask&3072)!=3072)||(paused&&(mask&~oldMask&16))||(mask&16384))){
+                        paused=!paused;audio.pause(paused);resetTiming();mask&=4096;
+                    }
+                    controls.togglePause=false;oldMask=hidden?keys[frame]:controls.key;
+                    b.u(mask&8191);b.u(controls.pad!=nullptr);b.put(int64_t(time(nullptr)));b.u(controls.monitor||(mask&8192));b.u(paused);b.u(controls.quit||frame==limit);
                     if(frame==limit||controls.quit)controls.quit=true;
                     break;}
                 default:throw runtime_error("request");
@@ -157,5 +201,5 @@ int wmain(int argc,wchar_t** argv){
             h[1]=b.bytes.size();link.write(h,8);if(h[1])link.write(b.bytes.data(),h[1]);
         }
         return 0;
-    }catch(const exception&e){ofstream("failure.log")<<e.what();cerr<<e.what()<<endl;if(!hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Doodle 0.3",e.what(),nullptr);return 1;}
+    }catch(const exception&e){ofstream("failure.log")<<e.what();cerr<<e.what()<<endl;if(!hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Doodle 0.4",e.what(),nullptr);return 1;}
 }

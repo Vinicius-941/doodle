@@ -3,7 +3,7 @@ P=pathlib.Path
 root=P(__file__).resolve().parents[1]
 os.chdir(root)
 tools=root.parent/'v03-tools'
-dist=root.parents[1]/'outputs/Doodle-0.3'
+dist=root.parents[1]/'outputs/Doodle-0.4'
 dist.mkdir(exist_ok=True,parents=True)
 u=P('out/U')
 d=P('out/D')
@@ -38,7 +38,7 @@ for src in P('games').iterdir():
     dst.mkdir(exist_ok=True)
     for f in src.iterdir():
         if f.suffix not in ['.md','.doo','.sav']:cp(f,dst/f.name)
-    with (dst/'info.txt').open('a',encoding='utf8') as f:f.write('\nversao: 0.3\n')
+    with (dst/'info.txt').open('a',encoding='utf8') as f:f.write('\nversao: 0.4\n')
     sp.run(['out/doo-tool.exe','--build',src,dst/'jogo.doobc','.'],check=True)
     sp.run(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','platform/host/manifest.ps1','-Directory',dst],check=True)
     if src.name!='doo-craft':cp(dst,u/'games'/src.name)
@@ -51,7 +51,7 @@ cp('sdk/prefabs',d/'sdk/prefabs')
 cp('out/doo-tool.exe',d/'sdk')
 cp('platform/host/manifest.ps1',d/'sdk')
 for folder in (u,d):
-    name='Doodle-0.3-'+folder.name
+    name='Doodle-0.4-'+folder.name
     with zipfile.ZipFile(dist/(name+'-Windows.zip'),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
         for f in folder.rglob('*'):
             if f.is_file() and f.suffix not in ['.log','.sav','.cfg','.bak']:z.write(f,name+'/'+f.relative_to(folder).as_posix())
