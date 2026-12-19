@@ -17,6 +17,15 @@ LinuxAudio::LinuxAudio(doodle::platform::Resources& r):resources(r) {
     if(spec.format!=AUDIO_F32SYS||spec.channels!=2){SDL_CloseAudioDevice(device);device=0;throw std::runtime_error("SDL audio device must support float stereo");}
     SDL_PauseAudioDevice(device,0);
 }
+void LinuxAudio::selectOutput(const char* name){
+    SDL_AudioSpec desired{},actual{};
+    desired.freq=48000;desired.format=AUDIO_F32SYS;desired.channels=2;desired.samples=1024;
+    desired.callback=&LinuxAudio::callback;desired.userdata=this;
+    auto next=SDL_OpenAudioDevice(name,0,&desired,&actual,0);
+    if(!next)throw std::runtime_error(SDL_GetError());
+    if(device)SDL_CloseAudioDevice(device);
+    device=next;spec=actual;SDL_PauseAudioDevice(device,0);
+}
 LinuxAudio::~LinuxAudio(){if(device)SDL_CloseAudioDevice(device);}
 void LinuxAudio::callback(void* p,Uint8* stream,int bytes){auto*self=static_cast<LinuxAudio*>(p);self->mix(reinterpret_cast<float*>(stream),std::size_t(bytes)/(sizeof(float)*2));}
 void LinuxAudio::stopMusic(){

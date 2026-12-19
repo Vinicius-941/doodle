@@ -8,15 +8,28 @@ struct Desk {
         return (dir/(to_string(time(nullptr))+"-"+to_string(GetTickCount64())+".png")).generic_string();
     }
     Desk(){
-        try{auto x=readRecord("saves/player.cfg");if(x.size()==1&&x[0]>='0'&&x[0]<'4')who=x[0]-'0';}catch(...){}
+        try{auto x=readRecord("saves/player.cfg");if(x.size()==1&&x[0]>='0'&&x[0]<'8')who=x[0]-'0';}catch(...){}
         fs::create_directories(root());
         interrupted=fs::exists(root()/"running.dat");
     }
     void handle(Packet& a,Packet& b){
         unsigned cmd=a.u();string id=a.s();
         if(!cmd){b.u(who);b.u(interrupted);return;}
+        if(cmd==11){
+            for(int i=0;i<8;++i){
+                string data;
+                try{data=readRecord(fs::path("saves")/("identity"+to_string(i)+".cfg"));}catch(...){}
+                if(data.size()<3||data.size()>50||data[0]<'0'||data[0]>'7'||data[1]<'0'||data[1]>'7')data="";
+                b.s(data);b.u(i<4||i==who||!data.empty()||fs::exists(fs::path("saves")/("p"+to_string(i))));
+            }
+            return;
+        }
+        if(cmd==12){
+            int i=int(a.u());if(i<0||i>7||id.size()<3||id.size()>50||id[0]<'0'||id[0]>'7'||id[1]<'0'||id[1]>'7')throw runtime_error("Perfil");
+            persist(fs::path("saves")/("identity"+to_string(i)+".cfg"),id);return;
+        }
         if(cmd==1){
-            if(id.size()!=1||id[0]<'0'||id[0]>'3')throw runtime_error("Perfil");
+            if(id.size()!=1||id[0]<'0'||id[0]>'7')throw runtime_error("Perfil");
             int old=who;who=id[0]-'0';
             try{fs::create_directories(root());persist("saves/player.cfg",id);}
             catch(...){who=old;throw;}
@@ -47,6 +60,18 @@ struct Desk {
         }
         if(!doodle::ProgramContext::validProgramId(id))throw runtime_error("ID");
         auto base=root()/(id+".sav");
+        if(cmd==13||cmd==14){
+            auto player=readRecord("saves/player.cfg");
+            if(!player.empty()&&player!=to_string(who))throw runtime_error("Perfil alterado");
+            fs::create_directories("transfer");
+            auto exe=fs::absolute("packages.exe").wstring();wstring key(id.begin(),id.end());
+            auto file=fs::absolute(fs::path("transfer")/(id+".dsave")).wstring();
+            if(cmd==13&&fs::exists(file))throw runtime_error("Mova o .dsave anterior de transfer/");
+            if(cmd==14&&!fs::exists(file))throw runtime_error("Arquivo ausente: transfer/"+id+".dsave");
+            auto result=_wspawnl(_P_WAIT,exe.c_str(),exe.c_str(),L"save",cmd==13?L"export":L"import",key.c_str(),file.c_str(),L"default",L"--replace",(wchar_t*)nullptr);
+            if(result!=0)throw runtime_error("Falha ao transferir .dsave");
+            return;
+        }
         int slot=int(a.u());if(slot<0||slot>3)throw runtime_error("Slot");
         auto copy=slot?root()/("slot"+to_string(slot))/(id+".sav"):root()/(id+".sav.bak");
         if(cmd==7){

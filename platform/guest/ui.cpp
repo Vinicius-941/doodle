@@ -10,7 +10,7 @@
 
 namespace ui {
 namespace {
-enum class Page { Home, Store, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity, Hub };
+enum class Page { Home, Store, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity, Hub, Online, Devices };
 struct Usage {
     uint64_t milliseconds=0, order=0, sessions=0, longest=0;
     bool favorite=false;
@@ -150,7 +150,10 @@ void openOrInstall(const Game& game) {
         accept();
     }
 }
+void lines(string,int,int,int,int);
+#include "shop.inc"
 void carouselInput(bool shop, int horizontal) {
+    if(shop&&down(BTN_X)){enterOnline();return;}
     if (!shop && down(BTN_SELECT)) {
         favoritesOnly=false;
         refreshActivity();
@@ -192,6 +195,7 @@ void carousel(bool shop) {
         header("storefront",tr("Loja","Store"),bytes(capacity-used)+tr(" livres"," free"));
         pill(347,53,263,6,3,c.shade);
         if(used)pill(347,53,std::max(6.,263.*used/capacity),6,3,c.accent);
+        key(401,66,"X",tr("Loja online","Online store"),214);
         pill(31,63,168,28,14,c.shade);
         text(tr("Catálogo local","Local catalog"),115,65,size(16,18),c.detail,1,152);
         if (!count) {
@@ -453,11 +457,14 @@ int rowCount() {
     switch (s.page) {
     case Page::Controls:return BTN_HOME;
     case Page::Clock:return 5;
-    case Page::Calendar:case Page::Settings:return 6;
+    case Page::Calendar:return 6;
+    case Page::Settings:return 8;
     default:return 4;
     }
 }
+#include "radios.inc"
 void settingsInput(int dx,int dy) {
+    if(s.page==Page::Devices){radioInput(dy);return;}
     if (s.page==Page::Calendar) { editCalendar(dx,dy);return; }
     if (down(BTN_B)) {
         if (s.page==Page::Settings) page(Page::Home);
@@ -480,6 +487,7 @@ void settingsInput(int dx,int dy) {
             if (dx<0) return;
             const Page dest[]={Page::Clock,Page::Sound,Page::Controls,Page::Access};
             s.category=s.row;
+            if(s.row>=6){scanRadio(s.row-6);return;}
             page(dest[s.row-2]);
             accept();
             return;
@@ -526,7 +534,7 @@ Option setting(int i) {
         const char* regions[]={tr("Brasil","Brazil"),tr("Estados Unidos","United States"),"Portugal",tr("Reino Unido","United Kingdom")};
         if (i==0) return {tr("Idioma","Language"),cfg.english?"English":"Português (Brasil)"};
         if (i==1) return {tr("Região","Region"),regions[cfg.region]};
-        const char* names[]={tr("Data e hora","Date and time"),tr("Áudio","Audio"),tr("Controles","Controls"),tr("Acessibilidade","Accessibility")};
+        const char* names[]={tr("Data e hora","Date and time"),tr("Áudio","Audio"),tr("Controles","Controls"),tr("Acessibilidade","Accessibility"),"Wi-Fi","Bluetooth"};
         return {names[i-2],"",true};
     }
     case Page::Clock:
@@ -557,7 +565,7 @@ Option setting(int i) {
 }
 void settings() {
     switch (s.page) {
-    case Page::Settings:header("gear",tr("Configurações","Settings"),"Doodle 0.5");break;
+    case Page::Settings:header("gear",tr("Configurações","Settings"),"Doodle 0.7");break;
     case Page::Clock:header("clock",tr("Data e hora","Date and time"));break;
     case Page::Calendar:header("clock",tr("Ajuste manual","Set manually"),date(s.edit)+"  "+timeOfDay(s.edit));break;
     case Page::Sound:header("speaker-high",tr("Áudio","Audio"));break;
@@ -580,7 +588,7 @@ void settings() {
         const int color=focus?c.onSelected:c.ink;
         pill(27,y,582,pitch-4,14,focus?c.selected:c.shade,focus?1:.37);
         if(s.page==Page::Settings){
-            const char* symbols[]={"text-aa","globe","clock","speaker-high","game-controller","palette"};
+            const char* symbols[]={"text-aa","globe","clock","speaker-high","game-controller","palette","globe","speaker-high"};
             pill(35,y+(pitch-4)/2-15,30,30,12,0xffffff);
             image(icon(symbols[i]),50,y+(pitch-4)/2,21,21);
         }else if(focus)pill(37,y+(pitch-17)/2,4,14,2,color);
@@ -654,6 +662,7 @@ void frame() {
     if (s.waitRelease && !held) s.waitRelease=false;
     if (!error.empty()) {
         if (down(BTN_B)||down(BTN_A)||down(BTN_HOME)) error.clear();
+    } else if(s.page==Page::Online&&job){onlineInput(0,0);
     } else if (down(BTN_HOME)) {
         dock=false;s.holdHome=now;
         page(Page::Home);
@@ -664,7 +673,8 @@ void frame() {
         const int b=navigation();
         const int dx=(b==BTN_RIGHT)-(b==BTN_LEFT);
         const int dy=(b==BTN_DOWN)-(b==BTN_UP);
-        if(s.page==Page::Hub)hubInput(dx,dy);
+        if(s.page==Page::Online)onlineInput(dx,dy);
+        else if(s.page==Page::Hub)hubInput(dx,dy);
         else if(s.page==Page::Home&&(dock||dy||down(BTN_START)))dockInput(dx,dy);
         else if (s.page==Page::Home || s.page==Page::Store) carouselInput(s.page==Page::Store,dx);
         else if (s.page==Page::Activity) activityInput(dx,dy);
@@ -682,9 +692,11 @@ void frame() {
     }
     clear(c.paper);
     if (s.page==Page::Home || s.page==Page::Store) carousel(s.page==Page::Store);
+    else if(s.page==Page::Online)onlineDraw();
     else if(s.page==Page::Hub)hubDraw();
     else if (s.page==Page::Activity) activity();
     else if (s.page==Page::Details || s.page==Page::Delete) details();
+    else if(s.page==Page::Devices)radioDraw();
     else settings();
 }
 } // namespace ui

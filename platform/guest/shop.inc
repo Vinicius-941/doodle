@@ -1,0 +1,121 @@
+struct Offer{Game game;string author;};
+std::vector<Offer> offers;
+std::vector<int> filtered;
+int job=0,filter=0;
+bool connected=false,askInstall=false,shopInfo=false;
+double pollAt=0;
+string feedback;
+bus::Packet storeRequest(int cmd,string id=""){
+    bus::Packet p;p.u(cmd);p.s(id);return console::rpc(bus::ShopOp,p);
+}
+bool changed(const Game& g){auto old=findGame(library,g.id);return old&&old->version!=g.version;}
+void selectOffers(){
+    filtered.clear();
+    for(int i=0;i<int(offers.size());i++){
+        auto& g=offers[i].game;auto old=findGame(library,g.id);
+        if(!filter||(filter==1&&!old)||(filter==2&&changed(g))||(filter==3&&old))filtered.push_back(i);
+    }
+    s.row=std::clamp(s.row,0,std::max(0,int(filtered.size())-1));
+}
+void loadOffers(){
+    auto data=storeRequest(0);connected=data.u();offers.clear();
+    while(data.at<data.bytes.size()){
+        Offer o;o.game.id=data.s();o.game.title=data.s();o.game.version=data.s();o.author=data.s();
+        o.game.description=data.s();o.game.bytes=data.u();offers.push_back(o);
+    }
+    selectOffers();
+}
+void enterOnline(){
+    try{page(Page::Online);filter=0;askInstall=shopInfo=false;feedback.clear();loadOffers();}
+    catch(const std::exception& e){error=e.what();page(Page::Store);}
+}
+void onlineInput(int dx,int dy){
+    try{
+        if(job){
+            if(now<pollAt)return;
+            pollAt=now+.25;
+            auto done=storeRequest(3).u();if(!done)return;
+            int prev=job;job=0;
+            if(done==2){feedback=tr("Falha. Consulte shop/error.txt","Failed. See shop/error.txt");return;}
+            if(prev==2){console::listAll();s.home=int(library.size())+1;feedback=tr("Instalado na biblioteca","Added to library");}
+            else feedback=tr("Catálogo atualizado","Catalog refreshed");
+            loadOffers();accept();return;
+        }
+        if(down(BTN_B)){
+            if(askInstall)askInstall=false;else if(shopInfo)shopInfo=false;else page(Page::Store);return;
+        }
+        if(askInstall){
+            if(down(BTN_A)){storeRequest(2,offers.at(filtered.at(s.row)).game.id);askInstall=false;job=2;pollAt=0;}
+            return;
+        }
+        if(shopInfo){if(down(BTN_Y))shopInfo=false;return;}
+        if(down(BTN_X)||(!connected&&down(BTN_A))){
+            loadOffers();
+            if(connected){storeRequest(1);job=1;pollAt=0;}
+            return;
+        }
+        if(dy){filter=wrap(filter+dy,4);s.row=0;selectOffers();feedback.clear();click();}
+        if(filtered.empty())return;
+        if(dx){s.row=wrap(s.row+dx,int(filtered.size()));click();feedback.clear();}
+        auto& g=offers[filtered[s.row]].game;
+        if(down(BTN_Y))shopInfo=true;
+        if(down(BTN_A)){
+            if(findGame(library,g.id)&&!changed(g)){launch(g.id);return;}
+            if(connected)askInstall=true;
+        }
+    }catch(const std::exception& e){job=0;error=e.what();}
+}
+void onlineDraw(){
+    const char* filters[]={tr("Todos","All"),tr("Novos","New"),tr("Atualizações","Updates"),tr("Instalados","Installed")};
+    header("storefront",tr("Loja online","Online store"),bytes(2048000000u-std::min(storageUsed,2048000000u))+tr(" livres"," free"));
+    if(job){
+        image(icon(job==1?"globe":"storefront"),320,137,94,94);
+        text(job==1?tr("Buscando jogos","Fetching games"):tr("Baixando e instalando","Downloading and installing"),320,204,24,c.ink);
+        pill(180,261,280,8,4,c.shade);pill(cfg.reduce?275:274+94*std::sin(now*3),261,91,8,4,c.accent);
+        return;
+    }
+    if(askInstall){
+        auto& g=offers[filtered[s.row]].game;
+        text(g.title,320,85,size(27,30),c.ink,1,560);
+        text(metadata(g),320,131,18,c.detail);
+        text(changed(g)?tr("Substituir a edição instalada?","Replace installed edition?"):tr("Adicionar à biblioteca?","Add to library?"),320,188,23,c.ink);
+        text(tr("Instale apenas de uma fonte confiável.","Only install from a trusted source."),320,234,17,c.detail);
+        key(94,306,"A",action(g),206);key(379,306,"B",tr("Cancelar","Cancel"),188);return;
+    }
+    if(shopInfo&&!filtered.empty()){
+        auto& o=offers[filtered[s.row]];
+        text(o.game.title,320,80,size(25,30),c.ink,1,570);
+        text(o.author,320,122,18,c.detail);
+        lines(o.game.description.empty()?metadata(o.game):o.game.description,163,53,5,18);
+        key(481,313,"B",tr("Voltar","Back"),146);return;
+    }
+    if(!connected&&offers.empty()){
+        image(icon("globe"),107,164,126,126);
+        text(tr("Conecte um catálogo","Connect a catalog"),196,98,25,c.ink,0,415);
+        text(tr("Salve o endereço HTTPS em","Save the HTTPS address in"),196,146,19,c.detail,0,410);
+        text("shop/url.txt",196,174,23,c.ink,0,410);
+        text(tr("A loja local continua disponível.","The local store stays available."),196,220,17,c.detail,0,412);
+    }else{
+        int xs[]={25,157,278,453};int widths[]={125,114,168,162};
+        for(int i=0;i<4;i++){
+            if(i==filter)pill(xs[i],65,widths[i],33,16,c.selected);
+            text(filters[i],xs[i]+widths[i]/2,69,size(17,20),i==filter?c.onSelected:c.detail,1,widths[i]-12);
+        }
+        if(filtered.empty())text(tr("Nenhum jogo nesta seleção","No games in this view"),320,172,23,c.ink);
+        else{
+            auto& o=offers[filtered[s.row]];auto& g=o.game;
+            pill(26,116,268,154,19,c.shade);
+            image("shop/current/"+g.id+".png",160,193,251,141);
+            text(g.title,314,117,size(23,26),c.ink,0,294);
+            text(o.author.empty()?g.id:o.author,314,156,17,c.detail,0,294);
+            text(metadata(g),314,185,17,c.detail,0,294);
+            pill(313,220,191,42,20,c.selected);
+            text("A   "+string(action(g)),408,227,18,c.onSelected,1,178);
+            text(std::to_string(s.row+1)+" / "+std::to_string(filtered.size()),609,228,17,c.detail,2,95);
+        }
+    }
+    if(!feedback.empty())text(feedback,320,276,16,c.detail);
+    key(30,315,"X",tr("Sincronizar","Refresh"),203);
+    if(!filtered.empty())key(252,315,"Y",tr("Detalhes","Details"),202);
+    key(481,315,"B",tr("Local","Local"),146);
+}

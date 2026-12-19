@@ -1,4 +1,4 @@
-# Doodle 0.5 · Build local para Windows x64
+# Doodle 0.7 · Build local para Windows x64
 
 Extraia a pasta inteira em um local com permissão de escrita. Abra **doodle.exe** e aguarde o Linux iniciar. A janela usa OpenGL. Em caso de falha, consulte failure.log, boot.log, qemu.log e console.log nessa pasta. Não execute a partir do visualizador de ZIP.
 
@@ -8,11 +8,33 @@ O carrossel inclui Quadrado e Vale das Moedas, Configurações e Loja. Abra a lo
 
 Na edição D, abra um terminal na pasta do programa e execute .\doo.cmd help. O guia em sdk/LEIA-ME.md mostra como criar, compilar e depurar um projeto. Para transferir um pacote entre instalações, feche o console e copie ID.dgame para catalog/ no destino, mantendo o nome. Para atualizar um ID existente use install no SDK. Abra a loja para validar e instalar.
 
-## Nova tela inicial
+## Loja e conectividade na 0.7
+
+Abra **portal.exe** para ver o site no navegador. O endereço local é http://127.0.0.1:17806/ e o conteúdo fica em portal/. Para encerrar, execute `.\portal.exe stop` no PowerShell nesta pasta. Só uma cópia do portal atende por vez. Encerre a anterior antes de trocar de instalação. Cada edição inclui os três jogos públicos. A edição U também serve os jogos localmente.
+
+Na Loja, pressione a tecla A do teclado duas vezes (botão X do console) para entrar na loja online e sincronizar. O Doodle inicia o servidor local se necessário. O servidor continua ativo ao sair. O catálogo local funciona sem internet. A edição D tem ferramentas para criar pacotes e atualizar o índice. Veja shop/Loja.md.
+
+**Configurações → Wi-Fi** exibe redes, intensidade e estado. Confirme uma rede conhecida para conectar ou a rede ativa para desconectar. A alteração afeta a conexão do PC. Para redes novas, use a lista de redes do Windows que se abre e informe a senha lá. Se o Windows bloquear a busca, confira a permissão de localização para aplicativos de desktop.
+
+**Configurações → Bluetooth** procura dispositivos Bluetooth clássico. Confirme um dispositivo novo para solicitar o pareamento. Para gerenciar os já pareados ou usar Bluetooth LE, abra o painel do Windows pelo botão Y (tecla S). Pressione Start (Enter) na lista para escolher uma saída de áudio disponível nesta sessão. Fones Bluetooth precisam estar conectados no Windows. Controles compatíveis são detectados pelo SDL.
+
+Nos dois menus, X do console (tecla A) atualiza a lista. O sistema utiliza os adaptadores e serviços do Windows. Os jogos não recebem acesso direto a eles. Nenhuma senha é armazenada no Doodle.
+
+## Perfis e progresso
+
+**Perfis locais.** Abra Perfil na barra inferior. Os quatro perfis antigos continuam disponíveis e você pode criar mais quatro. Vá até o cartão + para criar. Para editar, selecione um perfil e pressione o botão X do console (tecla A). Edite o nome com o direcional e Z. A tecla A apaga uma letra, S alterna maiúsculas, minúsculas e acentos, X termina a digitação. Use esquerda e direita para mudar o avatar e a cor. Confirme em Salvar e usar ou pressione Enter no editor. O nome admite 12 caracteres. Mudar o nome não altera a pasta nem o histórico. O último perfil usado volta na próxima inicialização.
+
+**Transferir progresso.** Em Progresso, escolha o jogo. Q (L2) exporta o progresso ativo para transfer/ID.dsave. W (R2) importa esse arquivo para o perfil atual após confirmação. Para transferir entre perfis, exporte, mude de perfil, escolha o mesmo jogo e importe. Retire o arquivo da pasta após a transferência. Uma nova exportação não sobrescreve um arquivo existente. A CLI também usa o perfil ativo.
+
+**Loja online.** Abra a loja e pressione a tecla A para entrar no catálogo online. A loja usa o servidor local por padrão. Consulte shop/Loja.md para conectar um endereço HTTPS ou preparar um catálogo com a edição D. A comunicação usa a rede do PC.
+
+**Migrar da 0.5.** Feche o console e guarde uma cópia da pasta antiga. A opção Sistema da 0.5 pode instalar a 0.6 em paralelo com o ZIP e o SHA-256 da mesma edição. Também é possível extrair em outra pasta e, com as duas versões fechadas, copiar saves e screenshots da instalação anterior. O SDK e os pacotes de jogos continuam compatíveis com o formato 0.5.
+
+## Tela inicial
 
 Esquerda e direita percorrem as capas. Use baixo ou Start para entrar nos cinco atalhos. Navegue com esquerda e direita, confirme com Z e volte com X. As letras exibidas na tela correspondem aos botões do console. A tecla A aciona o botão X e a tecla S aciona Y.
 
-- **Perfil** oferece Sol, Mel, Lua e Pingo. As instalações são compartilhadas. Sol usa os saves e capturas da instalação original. Cada um dos demais guarda preferências, progresso, favoritos, estatísticas e fotos em subpastas p1, p2 ou p3.
+- **Perfil** oferece Sol, Mel, Lua e Pingo. Até oito perfis compartilham as instalações. Sol usa os saves e capturas da instalação original. Cada um dos demais guarda preferências, progresso, favoritos, estatísticas e fotos em subpastas p1, p2 ou p3.
 - **Progresso** usa esquerda e direita para trocar o jogo. Cima e baixo percorrem três slots e a cópia automática anterior. No teclado, Z copia o progresso ativo, A restaura a cópia e S arquiva um slot manual na pasta archive do perfil. Confirme cada operação. O jogo precisa ter gravado pelo menos uma vez para haver progresso. O gerenciador não cria um save do estado em RAM.
 - **Galeria** reúne capturas PNG do perfil. Use Z para ampliar e X para voltar. F12 registra o quadro visível. Para capturar o jogo pausado, escolha Capturar tela no menu rápido.
 - **Estatísticas** ordena jogos por tempo de uso. Mostra o tempo por jogo, total do perfil, número de sessões e duração da maior sessão. As sessões anteriores à atualização só contribuem com o tempo que já era registrado.

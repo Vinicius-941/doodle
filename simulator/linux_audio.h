@@ -13,6 +13,7 @@ class LinuxAudio final : public doodle::platform::Audio {
 public:
     explicit LinuxAudio(doodle::platform::Resources& resources);
     ~LinuxAudio() override;
+    void selectOutput(const char* name);
     void startMusic(std::ifstream input,float volume,bool loop);
     void fadeMusic(float volume,float seconds);
     void stopMusic();

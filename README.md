@@ -1,4 +1,8 @@
-## Doodle 0.5.0 para Windows x64
+## Doodle 0.7 para Windows x64
+
+Abra **portal.exe** para iniciar a loja em http://127.0.0.1:17806/. Na Loja do Doodle, use X do console duas vezes para sincronizar. O servidor atende somente o PC local. Configurações inclui redes Wi-Fi, Bluetooth clássico e seleção de saída de áudio usando o Windows.
+
+Perfis com nome, cor e avatar, transferência de progresso e loja por catálogo HTTPS configurável. A edição D inclui o comando storefront. [Guia da loja](platform/Loja.md).
 
 A tela inicial reúne perfis, progresso, galeria, estatísticas e atualização local. Pressione baixo para acessar os atalhos e Esc durante o jogo para abrir o menu rápido. A suspensão dura enquanto o console estiver aberto.
 

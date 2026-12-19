@@ -37,8 +37,9 @@ if 'init' in targets:
     build('init',vm+['sdk/physics.cpp','sdk/save.cpp','sdk/texto.cpp','platform/ram/game_ram.cpp','platform/guest/init.cpp','platform/guest/game.cpp','platform/guest/ui.cpp'])
     run([sys.executable,'platform/linux/initramfs.py','out/init','out/doodle.cpio'])
 if 'host' in targets:
-    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo',r'/out:out\packages.exe','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll',r'platform\host\Packages.cs',r'platform\host\Upgrade.cs'])
+    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo','/target:winexe',r'/out:out\portal.exe',r'platform\host\Portal.cs'])
+    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo',r'/out:out\packages.exe','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll',r'platform\host\Packages.cs',r'platform\host\Upgrade.cs',r'platform\host\Store.cs'])
     run([gcc/'bin/windres.exe','-Isimulator','simulator/doodle.rc','out/icon.o'])
-    build('doodle.exe',vm+['sdk/obj.cpp','sdk/wav.cpp','simulator/linux_audio.cpp','simulator/linux_render3d.cpp','platform/host/qemu_link.cpp','platform/host/disk.cpp','platform/host/gpu.cpp','platform/host/main.cpp'],['out/icon.o','-municode','-lws2_32','-lbcrypt','-lopengl32','-lSDL2_image','-lSDL2_ttf','-lSDL2'])
+    build('doodle.exe',vm+['sdk/obj.cpp','sdk/wav.cpp','simulator/linux_audio.cpp','simulator/linux_render3d.cpp','platform/host/qemu_link.cpp','platform/host/disk.cpp','platform/host/gpu.cpp','platform/host/main.cpp'],['out/icon.o','-municode','-lwlanapi','-lbthprops','-lshell32','-lws2_32','-lbcrypt','-lopengl32','-lSDL2_image','-lSDL2_ttf','-lSDL2'])
 if 'sdk' in targets:
     build('doo-tool.exe',vm+['sdk/physics.cpp','doo-compiler/compiler.cpp','tools/doo_tool.cpp'],['-municode','-static'])

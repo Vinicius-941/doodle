@@ -43,11 +43,13 @@ partial class Packages {
       }
       foreach(string p in new[]{"doodle.exe","os/doodle.cpio","os/vmlinuz","packages.exe"})Check(File.Exists(Path.Combine(temp,p)),p);
       if(Directory.Exists(Path.Combine(root,"sdk")))Check(File.Exists(Path.Combine(temp,"sdk/doo-tool.exe")),"Use o pacote D");
-      foreach(string p in new[]{"saves","screenshots","games"}){
+      foreach(string p in new[]{"saves","screenshots","games","transfer"}){
         var newDir=Path.Combine(temp,p);
         if(Directory.Exists(newDir))Directory.Delete(newDir,true);
         CopyTree(Path.Combine(root,p),newDir);
       }
+      string feed=Path.Combine(root,"shop/url.txt");
+      if(File.Exists(feed)){Safe(feed);Directory.CreateDirectory(Path.Combine(temp,"shop"));File.Copy(feed,Path.Combine(temp,"shop/url.txt"),true);}
       var catalogTarget=Path.Combine(temp,"catalog");
       if(Directory.Exists(catalog))foreach(var p in Directory.GetDirectories(catalog)){
         var path=Path.Combine(catalogTarget,Path.GetFileName(p));

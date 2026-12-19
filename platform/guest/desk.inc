@@ -7,10 +7,6 @@ unsigned liveSize=0,slotSize=0;
 std::vector<string> items;
 string note;
 double noteUntil=0;
-string player(int n){
-    const char* names[]={tr("Sol","Sun"),tr("Mel","Honey"),tr("Lua","Moon"),tr("Pingo","Pip")};
-    return names[n];
-}
 string tabName(int i){
     const char* names[]={tr("Perfil","Profile"),tr("Progresso","Saves"),tr("Galeria","Gallery"),tr("Estatísticas","Statistics"),tr("Sistema","System")};
     return names[i];
@@ -20,14 +16,8 @@ bus::Packet request(unsigned cmd,string id=""){
     return console::rpc(bus::DeskOp,p);
 }
 void toast(string n){note=n;noteUntil=now+2.2;}
-void fetch(){
-    auto data=request(0);who=data.u();interrupted=data.u();
-}
-void badge(int x,int y,int n,int side){
-    int fills[]={0xffd234,0xffb568,0xaab9ff,0xa5dfca};
-    pill(x-side/2,y-side/2,side,side,side/2,fills[n]);
-    image("firmware/doodle.png",x,y,side*.84,side*.84);
-}
+void openTab();
+#include "identity.inc"
 void glyph(int i,int x,int y,int ink,int bg){
     if(!i){badge(x,y,who,30);return;}
     if(i==1){
@@ -45,7 +35,7 @@ void glyph(int i,int x,int y,int ink,int bg){
 }
 void homeTop(){
     wash(0,275,c.shade,c.paper);
-    pill(-125,-265,480,480,240,c.accent,.18);
+    pill(-125,-265,480,480,240,cfg.contrast?c.accent:tints[people[who].tint],.27);
     pill(442,-186,370,370,185,c.accent,.16);
     pill(479,-149,296,296,148,c.paper,.56);
     badge(37,27,who,36);
@@ -77,7 +67,7 @@ void sizes(){
     auto b=request(7,items[s.row]);liveSize=b.u();slotSize=b.u();
 }
 void openTab(){
-    confirm=full=false;slot=1;items.clear();note.clear();page(Page::Hub);
+    editMode=0;confirm=full=false;slot=1;items.clear();note.clear();page(Page::Hub);
     if(tab==0)s.row=who;
     if(tab==1){listFiles(6);for(auto& g:library)if(std::find(items.begin(),items.end(),g.id)==items.end())items.push_back(g.id);sizes();}
     if(tab==2)listFiles(2);
@@ -94,6 +84,8 @@ void dockInput(int dx,int dy){
     if(down(BTN_A)){try{openTab();accept();}catch(const std::exception& e){error=e.what();page(Page::Home);}}
 }
 string actionLabel(int cmd){
+    if(cmd==13)return tr("Exportar o progresso em uso?","Export active progress?");
+    if(cmd==14)return tr("Importar sobre o progresso atual?","Replace active progress?");
     if(cmd==8)return tr("Copiar progresso para o slot?","Copy progress to this slot?");
     if(cmd==9)return tr("Substituir o progresso atual?","Replace current progress?");
     if(cmd==10)return tr("Arquivar esta cópia?","Archive this copy?");
@@ -101,6 +93,7 @@ string actionLabel(int cmd){
 }
 void hubInput(int dx,int dy){
     try{
+        if(!tab){profileInput(dx,dy);return;}
         if(down(BTN_B)){
             if(confirm)confirm=false;else if(full)full=false;else page(Page::Home);
             return;
@@ -111,15 +104,6 @@ void hubInput(int dx,int dy){
                 if(tab==4){request(4);ready=false;full=true;}
                 else {request(op,items.at(s.row));sizes();toast(tr("Progresso atualizado","Progress updated"));}
                 accept();
-            }
-            return;
-        }
-        if(tab==0){
-            if(dx||dy){s.row=wrap(s.row+dx+dy,4);click();}
-            if(down(BTN_A)){
-                request(1,std::to_string(s.row));fetch();console::loadPlayer();s.waitRelease=true;
-                page(Page::Home);dock=false;accept();
-                if(interrupted){tab=4;openTab();}
             }
             return;
         }
@@ -136,7 +120,7 @@ void hubInput(int dx,int dy){
         if(step){s.row=wrap(s.row+step,int(items.size()));click();if(tab==1)sizes();}
         if(tab==1){
             if(dy){slot=wrap(slot+dy,4);sizes();click();}
-            op=down(BTN_A)&&slot&&liveSize?8:down(BTN_X)&&slotSize?9:down(BTN_Y)&&slot&&slotSize?10:0;
+            op=down(BTN_L)&&liveSize?13:down(BTN_R)?14:down(BTN_A)&&slot&&liveSize?8:down(BTN_X)&&slotSize?9:down(BTN_Y)&&slot&&slotSize?10:0;
             confirm=op!=0;
         }
         if(tab==2&&down(BTN_A))full=!full;
@@ -144,28 +128,19 @@ void hubInput(int dx,int dy){
     }catch(const std::exception& e){error=e.what();confirm=false;}
 }
 void hubDraw(){
+    if(!tab){profileDraw();return;}
     if(tab==2&&full&&!items.empty()){clear(0x20180f);image(items[s.row],320,180,640,360);return;}
     const char* symbols[]={"game-controller","game-controller","image","clock","gear"};
     string right=items.empty()?player(who):std::to_string(s.row+1)+"   /   "+std::to_string(items.size());
     header(symbols[tab],tabName(tab),right);
     if(confirm){
         text(actionLabel(op),320,104,size(25,29),c.ink,1,580);
-        text(op==4?tr("Use somente um ZIP de origem confiável.","Only use a trusted ZIP."):tr("A versão anterior fica guardada.","The previous version is kept."),320,162,size(18,22),c.detail,1,574);
+        text(op==13||op==14?"transfer/"+items.at(s.row)+".dsave":op==4?tr("Use somente um ZIP de origem confiável.","Only use a trusted ZIP."):tr("A versão anterior fica guardada.","The previous version is kept."),320,162,size(18,22),c.detail,1,574);
         if(op==4)text(tr("A cópia atual permanece nesta pasta.","This installation stays here."),320,198,17,c.detail);
         key(104,275,"A",tr("Confirmar","Confirm"),180);key(385,275,"B",tr("Cancelar","Cancel"),192);return;
     }
     key(488,316,"B",tr("Voltar","Back"),136);
-    if(tab==0){
-        text(tr("Quem vai jogar?","Who's playing?"),320,75,size(23,27),c.ink);
-        for(int i=0;i<4;i++){
-            int x=107+142*i;
-            pill(x-62,126,124,142,24,s.row==i?c.selected:c.shade);
-            badge(x,179,i,70);
-            text(player(i),x,218,size(21,24),s.row==i?c.onSelected:c.ink);
-            if(i==who)pill(x-14,253,28,5,3,s.row==i?c.onSelected:c.ink);
-        }
-        key(32,316,"A",tr("Usar perfil","Use profile"),200);
-    }else if(tab==4){
+if(tab==4){
         image("firmware/doodle.png",106,166,125,125);
         string title=interrupted?tr("Sessão interrompida","Session interrupted"):full?tr("Cópia instalada","Copy installed"):tr("Atualização local","Local update");
         text(title,192,92,size(25,29),c.ink,0,421);
@@ -178,7 +153,7 @@ void hubDraw(){
             line(tr("Abra a nova pasta dentro de updates.","Open the new folder inside updates."),143);
             line(tr("O caminho está em installed.txt.","See installed.txt for the path."),175);
         }else{
-            line("Doodle 0.5   /   Windows",140);
+            line("Doodle 0.7   /   Windows",140);
             line(tr("Coloque na pasta updates os arquivos","Put these files in the updates folder"),178);
             line("Doodle.zip   +   Doodle.sha256",209);
         }
@@ -203,6 +178,7 @@ void hubDraw(){
             text(slot?"Slot "+std::to_string(slot):tr("Automático","Automatic"),310,181,size(20,24),c.onSelected,0,165);
             text(slotSize?bytes(slotSize):tr("Vazio","Empty"),591,182,18,c.onSelected,2,112);
             text(tr("Cima / baixo troca o slot","Up / down changes slot"),310,211,16,c.onSelected,0,275);
+            text(tr("L2   Exportar     /     R2   Importar","L2   Export     /     R2   Import"),320,270,size(17,20),c.detail);
             if(slot&&liveSize)key(28,316,"A",tr("Copiar","Copy"),135);
             if(slotSize)key(167,316,"X",tr("Restaurar","Restore"),157);
             if(slot&&slotSize)key(330,316,"Y",tr("Arquivar","Archive"),145);

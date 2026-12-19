@@ -122,12 +122,18 @@ partial class Packages {
  }
  static void Save(string[] a){
    var id=Id(a[2]);string file=Path.GetFullPath(a[3]);string dir=Path.Combine(root,"saves");Directory.CreateDirectory(dir);Safe(dir);
+   string player=Path.Combine(dir,"player.cfg");
+   if(File.Exists(player)){
+     byte[] data;try{data=Payload(player);}catch{data=Payload(player+".bak");}
+     Check(data.Length==1&&data[0]>='0'&&data[0]<='7',"Perfil inválido");
+     if(data[0]!='0'){dir=Path.Combine(dir,"p"+(char)data[0]);Directory.CreateDirectory(dir);Safe(dir);}
+   }
    string slot=a.Length>4?Id(a[4]):"default";
    string path=Path.Combine(dir,id+(slot=="default"?"":"."+slot)+".sav");
    Check(file.EndsWith(".dsave",StringComparison.OrdinalIgnoreCase),"Use .dsave");
    if(a[1]=="export"){
     byte[] b;try{b=Payload(path);}catch{b=Payload(path+".bak");}
-    string version=Field(Path.Combine(root,"games",id),"versao","");
+    string folder=Path.Combine(root,"games",id);string version=File.Exists(Path.Combine(folder,"info.txt"))?Field(folder,"versao",""):"";
     using(var z=ZipFile.Open(file,ZipArchiveMode.Create)){
      Write(z,"payload",b);
      using(var sha=SHA256.Create())Write(z,"dsave.json",utf.GetBytes(json.Serialize(new{format=1,schema=1,id,slot,version,bytes=b.Length,sha256=Hex(sha.ComputeHash(b))})));
@@ -147,7 +153,7 @@ partial class Packages {
      try{
       using(var w=new BinaryWriter(File.Open(tmp,FileMode.CreateNew))){w.Write(Sum(b));w.Write(b);}
       Check(Payload(tmp).SequenceEqual(b),"Gravação incompleta");
-      if(exists)File.Replace(tmp,path,path+"."+DateTime.UtcNow.Ticks+".bak");else File.Move(tmp,path);
+      if(exists)File.Replace(tmp,path,path+".bak");else File.Move(tmp,path);
      }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
    }
@@ -158,6 +164,8 @@ partial class Packages {
      Check(guard.WaitOne(0),"Outra operação em andamento");
      try{
       switch(a[0]){
+       case "online":Online(a.Length==2?a[1]:null);break;
+       case "shelf":Shelf(a[1]);break;
        case "upgrade":Upgrade();break;
        case "pack":Pack(a[1],a[2],a[3]);break;
        case "verify":case "install":Console.WriteLine(Unpack(a[1],null,a[0]=="install"));break;
@@ -171,6 +179,6 @@ partial class Packages {
      }finally{guard.ReleaseMutex();}
     }
     return 0;
-   }catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}
+   }catch(Exception e){if(a.Length>0&&a[0]=="online")try{File.WriteAllText(Path.Combine(ShopDir,"error.txt"),e.Message);}catch{}Console.Error.WriteLine(e.Message);return 1;}
  }
 }

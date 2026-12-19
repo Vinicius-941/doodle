@@ -3,11 +3,11 @@ P=pathlib.Path
 root=P(__file__).resolve().parents[1]
 os.chdir(root)
 tools=root.parent/'v03-tools'
-dist=root.parents[1]/'outputs/Doodle-Sistema'
+dist=root.parents[1]/'outputs/Doodle-0.7'
 dist.mkdir(exist_ok=True,parents=True)
-u=P('out/sistema05/U')
-d=P('out/sistema05/D')
-for p in ('updates','os','firmware','catalog','games','licenses'): (u/p).mkdir(parents=True,exist_ok=True)
+u=P('out/release07/U')
+d=P('out/release07/D')
+for p in ('updates','shop','transfer','os','firmware','catalog','games','licenses'): (u/p).mkdir(parents=True,exist_ok=True)
 def cp(src,dest):
     if P(src).is_dir():shutil.copytree(src,dest,dirs_exist_ok=True)
     else:shutil.copy2(src,dest)
@@ -45,6 +45,15 @@ for src in P('games').iterdir():
     if src.name!='doo-craft':cp(dst,u/'games'/src.name)
 if '--stage' in sys.argv:sys.exit()
 cp('platform/LEIA-ME.md',u)
+cp('out/portal.exe',u)
+cp('platform/portal',u/'portal')
+cp('firmware/doodle.png',u/'portal/passaro.png')
+for game in (u/'catalog').iterdir():
+    if game.is_dir():sp.run(['out/packages.exe','pack',game,game.name,u/'portal'/(game.name+'.dgame')],check=True)
+sp.run(['out/packages.exe','shelf',u/'portal'],check=True)
+(u/'shop/url.txt').write_text('http://127.0.0.1:17806/',encoding='ascii')
+cp('platform/Loja.md',u/'shop')
+(u/'transfer'/'LEIA-ME.txt').write_text('ID.dsave - L2 / R2 em Progresso. Veja LEIA-ME.md.',encoding='utf8')
 (u/'updates'/'LEIA-ME.txt').write_text('Doodle.zip + Doodle.sha256\nConsulte LEIA-ME.md antes de instalar.',encoding='utf8')
 cp(u,d)
 cp('platform/sdk',d/'sdk')
@@ -53,7 +62,7 @@ cp('sdk/prefabs',d/'sdk/prefabs')
 cp('out/doo-tool.exe',d/'sdk')
 cp('platform/host/manifest.ps1',d/'sdk')
 for folder in (u,d):
-    name='Doodle-0.5-'+folder.name
+    name='Doodle-0.7-'+folder.name
     with zipfile.ZipFile(dist/(name+'-Windows.zip'),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
         for f in folder.rglob('*'):
             if f.is_file() and f.suffix not in ['.log','.sav','.cfg','.bak']:z.write(f,name+'/'+f.relative_to(folder).as_posix())

@@ -233,7 +233,7 @@ bool removeGame(string id){return update(Uninstall,id);}
 int main(){
     using namespace console;
     setvbuf(stdout,nullptr,_IONBF,0);
-    utsname sys{};uname(&sys);printf("Doodle 0.5 %s %s %s PID=%d\n",sys.sysname,sys.release,sys.machine,getpid());
+    utsname sys{};uname(&sys);printf("Doodle 0.7 %s %s %s PID=%d\n",sys.sysname,sys.release,sys.machine,getpid());
     try {
         if(doodle_devices()!=0)throw runtime_error(strerror(errno));
         // sysfs can publish dev_t while virtio_console is still registering the port.
