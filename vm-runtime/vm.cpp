@@ -11,7 +11,8 @@ static std::shared_ptr<Instance> live(const Ref& r) {
 }
 
 bool nativaDoFirmware(const std::string& nome) {
-    static const char* loja[] = {"store_set_url", "store_refresh", "store_install", "store_uninstall"};
+    static const char* loja[] = {"store_set_url", "store_refresh", "store_install", "store_uninstall",
+                                 "store_storage_used", "store_storage_free"};
     if (nome.rfind("system_", 0) == 0) return true;
     for (const char* n : loja) if (nome == n) return true;
     return false;

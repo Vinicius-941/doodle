@@ -36,7 +36,53 @@ static const char* defaultVert="void main(){vec4 eye=gl_ModelViewMatrix*gl_Verte
 static const char* defaultFrag="void main(){vec4 c=vColor;if(useTexture!=0)c*=texture2D(tex,vUV);if(c.a<0.01)discard;gl_FragColor=vec4(c.rgb*lighting(vPos,normalize(vNormal)),c.a);}";
 static const char* ps1Vert="varying vec3 vUVw;void main(){vec4 eye=gl_ModelViewMatrix*gl_Vertex;vec4 clip=gl_ProjectionMatrix*eye;if(clip.w>0.0){vec2 px=floor((clip.xy/clip.w*0.5+0.5)*snapGrid+0.5);clip.xy=(px/snapGrid*2.0-1.0)*clip.w;}gl_Position=clip;vColor=vec4(gl_Color.rgb*lighting(eye.xyz,normalize(gl_NormalMatrix*gl_Normal)),gl_Color.a);vUVw=vec3(gl_MultiTexCoord0.xy*clip.w,clip.w);}";
 static const char* ps1Frag="varying vec3 vUVw;void main(){vec4 c=vColor;if(useTexture!=0)c*=texture2D(tex,vUVw.xy/vUVw.z);if(c.a<0.01)discard;gl_FragColor=c;}";
-static Shader buildShader(const std::string& name,const std::string& vert,const std::string& frag){auto stage=[&](GLenum type,const std::string& body){std::string src=std::string(shaderHeader)+body;const char* p=src.c_str();GLuint s=shaderApi.createShader(type);shaderApi.source(s,1,&p,nullptr);shaderApi.compile(s);GLint ok=0;shaderApi.shaderiv(s,0x8B81,&ok);if(!ok){char log[2048]={};shaderApi.shaderlog(s,sizeof log,nullptr,log);throw std::runtime_error("shader "+name+": "+log);}return s;};Shader sh;sh.program=shaderApi.createProgram();shaderApi.attach(sh.program,stage(0x8B31,vert));shaderApi.attach(sh.program,stage(0x8B30,frag));shaderApi.link(sh.program);GLint ok=0;shaderApi.programiv(sh.program,0x8B82,&ok);if(!ok){char log[2048]={};shaderApi.programlog(sh.program,sizeof log,nullptr,log);throw std::runtime_error("shader "+name+": "+log);}sh.lights=shaderApi.uniform(sh.program,"lightCount");sh.ranges=shaderApi.uniform(sh.program,"lightRange");sh.tex=shaderApi.uniform(sh.program,"tex");sh.useTexture=shaderApi.uniform(sh.program,"useTexture");sh.time=shaderApi.uniform(sh.program,"time");sh.snap=shaderApi.uniform(sh.program,"snapGrid");return sh;}
+using DeleteGlObject = void (APIENTRY*)(GLuint);
+static void deleteProgram(GLuint program) {
+    auto destroy = reinterpret_cast<DeleteGlObject>(SDL_GL_GetProcAddress("glDeleteProgram"));
+    if (destroy && program) destroy(program);
+}
+static Shader buildShader(const std::string& name,const std::string& vert,const std::string& frag) {
+    auto discard = reinterpret_cast<DeleteGlObject>(SDL_GL_GetProcAddress("glDeleteShader"));
+    if (!discard) throw std::runtime_error("glDeleteShader ausente");
+    Shader sh;
+    sh.program = shaderApi.createProgram();
+    auto stage = [&](GLenum type,const std::string& body) {
+        std::string src = std::string(shaderHeader)+body;
+        const char* p = src.c_str();
+        GLuint shader = shaderApi.createShader(type);
+        shaderApi.source(shader,1,&p,nullptr);
+        shaderApi.compile(shader);
+        GLint ok=0; shaderApi.shaderiv(shader,GL_COMPILE_STATUS,&ok);
+        if (!ok) {
+            char log[2048]={};
+            shaderApi.shaderlog(shader,sizeof log,nullptr,log);
+            discard(shader);
+            throw std::runtime_error("shader "+name+": "+log);
+        }
+        shaderApi.attach(sh.program,shader);
+        discard(shader); // GL retains the attached shader until the program is deleted.
+    };
+    try {
+        stage(GL_VERTEX_SHADER,vert); stage(GL_FRAGMENT_SHADER,frag);
+        shaderApi.link(sh.program);
+        GLint ok=0; shaderApi.programiv(sh.program,GL_LINK_STATUS,&ok);
+        if (!ok) {
+            char log[2048]={};
+            shaderApi.programlog(sh.program,sizeof log,nullptr,log);
+            throw std::runtime_error("shader "+name+": "+log);
+        }
+    } catch (...) {
+        deleteProgram(sh.program);
+        throw;
+    }
+    sh.lights=shaderApi.uniform(sh.program,"lightCount");
+    sh.ranges=shaderApi.uniform(sh.program,"lightRange");
+    sh.tex=shaderApi.uniform(sh.program,"tex");
+    sh.useTexture=shaderApi.uniform(sh.program,"useTexture");
+    sh.time=shaderApi.uniform(sh.program,"time");
+    sh.snap=shaderApi.uniform(sh.program,"snapGrid");
+    return sh;
+}
 
 struct Vec3d { double x = 0, y = 0, z = 0; };
 static Vec3d operator+(Vec3d a, Vec3d b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
@@ -91,7 +137,24 @@ struct Render3D::Impl {
     Shader* activeShader=nullptr;
     std::map<std::string,Model> models;
 
-    void initializeShaders(){shadersOk=shaderApi.load();if(!shadersOk)return;try{shaders.emplace("padrao",buildShader("padrao",defaultVert,defaultFrag));shaders.emplace("ps1",buildShader("ps1",ps1Vert,ps1Frag));activeShader=&shaders.at("padrao");}catch(const std::exception&){shaders.clear();activeShader=nullptr;shadersOk=false;}}
+    void releaseShaders() {
+        for (auto& item:shaders) deleteProgram(item.second.program);
+        shaders.clear();
+        activeShader = nullptr;
+        shadersOk = false;
+    }
+    ~Impl() { releaseShaders(); }
+    void initializeShaders() {
+        shadersOk=shaderApi.load();
+        if (!shadersOk) return;
+        try {
+            shaders.emplace("padrao",buildShader("padrao",defaultVert,defaultFrag));
+            shaders.emplace("ps1",buildShader("ps1",ps1Vert,ps1Frag));
+            activeShader=&shaders.at("padrao");
+        } catch (const std::exception&) {
+            releaseShaders();
+        }
+    }
     void selectShader(const std::string& name){if(!shadersOk)return;if(name=="padrao"||name=="ps1"){activeShader=&shaders.at(name);ps1=name=="ps1";return;}const std::string key=(context?context().saveNamespace():std::string())+"/"+name;auto it=shaders.find(key);if(it==shaders.end()){auto read=[&](const std::string& ext,const char* fallback){doodle::platform::Bytes bytes;if(!resources||!resources->read(name+ext,bytes))return std::string(fallback);return std::string(bytes.begin(),bytes.end());};auto vert=read(".vert",defaultVert),frag=read(".frag",defaultFrag);if(vert==defaultVert&&frag==defaultFrag)throw std::runtime_error("shader não encontrado: "+name+".vert/.frag");it=shaders.emplace(key,buildShader(name,vert,frag)).first;}activeShader=&it->second;ps1=false;}
     void setTextureUniform(bool enabled){if(shadersOk&&activeShader){shaderApi.uniform1i(activeShader->useTexture,enabled?1:0);}}
 

@@ -10,7 +10,7 @@ var index = 0          // linha escolhida
 var scroll = 0         // primeira linha visível
 var size = 10
 var row = 13           // altura de cada linha
-var background = 0x12141A
+var background = 0xF1DDA9
 var clicked = false
 
 function focusable() { return visible && array_length(items) > 0 }
@@ -44,19 +44,19 @@ function paint(focused, t) {
         if (j == index) {
             var a = 0.35
             if (focused) { a = 0.55 + 0.15 * sin(t * 5) }
-            if (focused && accent == 0xFFC400) { a = 1 }
+            if (focused) { a = 1 }
             draw_rectangle(x, ly, w, row, accent, a * alpha)
         }
         var espaco = w - 8
         if (n > rows()) { espaco = w - 14 }   // deixa passar a barra de rolagem
         var tinta = color
-        if (focused && j == index && accent == 0xFFC400) { tinta = 0x08090A }
+        if (focused && j == index) { tinta = 0x67450E }
         draw_text(x + 4, ly + (row - size) / 2, string_shorten(items[j], espaco, size), size, tinta, alpha)
     }
     if (n > rows()) {   // barra de rolagem
         var alturaBarra = max(4, h * rows() / n)
         var topo = y + (h - alturaBarra) * scroll / (n - rows())
-        draw_rectangle(x + w - 3, y, 2, h, 0xFFFFFF, 0.15 * alpha)
-        draw_rectangle(x + w - 3, topo, 2, alturaBarra, 0xFFFFFF, 0.6 * alpha)
+        draw_rectangle(x + w - 3, y, 2, h, 0xA56800, 0.2 * alpha)
+        draw_rectangle(x + w - 3, topo, 2, alturaBarra, 0xA56800, 0.7 * alpha)
     }
 }

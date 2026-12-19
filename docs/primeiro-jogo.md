@@ -28,7 +28,7 @@ O objeto declarado em `main.doo` recebe `create`, `step` e `draw`. Destruir a ra
 
 ## Orçamento de memória
 
-O valor alvo do console é **16 MiB por jogo**. Durante o jogo, pressione **F3** para abrir/fechar o medidor sobre a imagem. Ele mostra o grafo mutável da VM alcançável pela cena ativa e a porcentagem do alvo; cada valor é amostrado após os callbacks do quadro e o mesmo cálculo aciona a proteção que congela uma sessão acima do limite.
+O perfil oficial do console é **32 MiB por jogo**. Durante o jogo, pressione **F3** para abrir/fechar o monitor. O número de RAM Doo é uma estimativa do estado vivo alcançável pela cena, verificada após os callbacks; não representa o processo inteiro, drivers ou alocações externas. A comparação interna de 16 MiB não é uma opção de usuário.
 
 Esta é uma estimativa de estado Doo, não uma medição do processo inteiro. Conta capacidade reservada de instâncias, arrays e payload de strings e structs. Não intercepta o heap nativo, bytecode/código, temporários, fragmentação do allocator, buffers de áudio, texturas/driver/GPU ou a memória residente do firmware. Recursos são compartilhados ou atribuídos pelo host; o resumo do Studio mede o tamanho dos arquivos no disco, não RAM carregada. Use o medidor como dado comparável entre quadros e jogos, sem tratá-lo como perfil completo de hardware.
 

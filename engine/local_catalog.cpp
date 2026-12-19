@@ -3,6 +3,7 @@
 #include <charconv>
 #include <chrono>
 #include <fstream>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <system_error>
@@ -10,6 +11,16 @@
 
 namespace doodle::catalog {
 namespace fs = std::filesystem;
+static std::mutex installMutex;
+struct DirectoryInstallLock {
+    fs::path path;
+    explicit DirectoryInstallLock(fs::path p) : path(std::move(p)) {
+        std::error_code ec;
+        if (!fs::create_directory(path, ec) || ec)
+            throw std::runtime_error("há outra instalação em andamento ou um bloqueio de instalação pendente");
+    }
+    ~DirectoryInstallLock() { std::error_code ec; fs::remove(path, ec); }
+};
 static bool validId(const std::string& s) {
     return !s.empty() && s.size() <= 80 && std::all_of(s.begin(), s.end(), [](unsigned char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
@@ -56,10 +67,76 @@ std::vector<Package> read(const fs::path& root) {
     std::ifstream in(p,std::ios::binary);if(!in)throw std::runtime_error("não foi possível abrir catalogo.txt");
     return parse(std::string((std::istreambuf_iterator<char>(in)),{}));
 }
+
+static std::uint64_t addSaturated(std::uint64_t a, std::uint64_t b) {
+    return b > UINT64_MAX - a ? UINT64_MAX : a + b;
+}
+
+static std::uint64_t directoryBytesStrict(const fs::path& folder) {
+    std::uint64_t total = 0;
+    std::error_code ec;
+    fs::recursive_directory_iterator it(folder, fs::directory_options::none, ec), end;
+    if (ec) throw std::runtime_error("não foi possível medir arquivos instalados: " + ec.message());
+    for (; it != end; it.increment(ec)) {
+        if (ec) throw std::runtime_error("falha ao percorrer arquivos instalados: " + ec.message());
+        const auto status = it->symlink_status(ec);
+        if (ec) throw std::runtime_error("não foi possível verificar arquivo instalado: " + ec.message());
+        if (fs::is_symlink(status)) {
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+            ec.clear();
+            continue;
+        }
+        if (!fs::is_regular_file(status)) continue;
+        const auto size = it->file_size(ec);
+        if (ec) throw std::runtime_error("não foi possível medir arquivo instalado: " + ec.message());
+        total = addSaturated(total, size);
+    }
+    return total;
+}
+
+std::uint64_t installedBytesAll(const fs::path& gamesRoot) {
+    std::uint64_t total = 0;
+    std::error_code ec;
+    if (!fs::exists(gamesRoot, ec)) return 0;
+    if (ec) throw std::runtime_error("não foi possível ler pasta games: " + ec.message());
+    fs::directory_iterator it(gamesRoot, fs::directory_options::none, ec), end;
+    if (ec) throw std::runtime_error("não foi possível listar pasta games: " + ec.message());
+    for (; it != end; it.increment(ec)) {
+        if (ec) throw std::runtime_error("falha ao listar pasta games: " + ec.message());
+        const auto name = it->path().filename().string();
+        if (!validId(name)) continue; // ignores .loja, .parcial, and lock/staging entries
+        const auto status = it->symlink_status(ec);
+        if (ec) throw std::runtime_error("não foi possível verificar jogo instalado: " + ec.message());
+        if (!fs::is_directory(status) || fs::is_symlink(status)) continue;
+        total = addSaturated(total, directoryBytesStrict(it->path()));
+    }
+    return total;
+}
+
+std::uint64_t remainingGameStorageBytes(const fs::path& gamesRoot) {
+    const auto used = installedBytesAll(gamesRoot);
+    return used >= kInstalledGamesQuotaBytes ? 0 : kInstalledGamesQuotaBytes - used;
+}
+
+bool canInstallWithinQuota(const fs::path& gamesRoot, const Package& package) {
+    constexpr std::uint64_t markerBytes = sizeof("catalogo local\n") - 1;
+    const auto used = installedBytesAll(gamesRoot);
+    const auto incoming = addSaturated(package.size, markerBytes);
+    return fitsInstalledGamesQuota(used, incoming);
+}
+
+bool fitsInstalledGamesQuota(std::uint64_t usedBytes, std::uint64_t incomingBytes) {
+    return usedBytes <= kInstalledGamesQuotaBytes && incomingBytes <= kInstalledGamesQuotaBytes - usedBytes;
+}
+
 void install(const fs::path& root,const fs::path& games,const Package& p) {
     if(!validId(p.id)||p.files.empty())throw std::runtime_error("pacote inválido");
+    std::lock_guard<std::mutex> guard(installMutex);
     fs::create_directories(games); auto final=games/p.id;
+    DirectoryInstallLock installLock(games/".doodle-install.lock");
     if(fs::exists(final))throw std::runtime_error("instalação já existe; não será substituída");
+    if (!canInstallWithinQuota(games, p))
+        throw std::runtime_error("sem espaço na cota de 2048 MiB para jogos; remova um jogo instalado antes de instalar outro");
     auto stage=games/(p.id+".staging-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directory(stage);
     try {
@@ -74,6 +151,10 @@ void install(const fs::path& root,const fs::path& games,const Package& p) {
             auto dst=stage/fs::path(f.path);fs::create_directories(dst.parent_path());fs::copy_file(src,dst,fs::copy_options::none);
         }
         {std::ofstream marker(stage/".loja",std::ios::binary);marker<<"catalogo local\n";if(!marker)throw std::runtime_error("falha ao gravar marcador");}
+        const auto stagedBytes = directoryBytesStrict(stage);
+        const auto usedBytes = installedBytesAll(games);
+        if (usedBytes > kInstalledGamesQuotaBytes || stagedBytes > kInstalledGamesQuotaBytes - usedBytes)
+            throw std::runtime_error("instalação cancelada: os arquivos copiados excedem a cota de 2048 MiB");
         fs::rename(stage,final);
     } catch(...) {std::error_code ec;fs::remove_all(stage,ec);throw;}
 }

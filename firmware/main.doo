@@ -4,16 +4,13 @@ object Firmware
 // É um "jogo especial" com privilégios de sistema (system_*).
 
 var t = 0
-var chimed = false
 var menu
 
-function create() {
-    audio_play_tone(523, 150)
-}
+function create() {}
 
 function step() {
     t += delta_time
-    if (!menu && (t > 2.8 || button_check_pressed(btn_a) || button_check_pressed(btn_start))) {
+    if (!menu && t > 1.42) {
         menu = instance_create(Xmb)
         menu.raiz = self
     }
@@ -23,19 +20,18 @@ function draw() {
     if (menu) {
         return
     }
-    draw_clear(0x050608)
-    draw_rectangle(20, 18, 280, 1, 0xFFC400, 0.38)
-    draw_sprite("firmware/doodle.png", 136, 32, 48, 48, 1)
-    var k = min(1, t / 1.2)
-    if (k == 1 && !chimed) {
-        audio_play_tone(784, 250)
-        chimed = true
+    draw_clear(0xFFF1C7)
+    var tamanho = 0
+    if (t < 0.62) {
+        var k = clamp(t / 0.62, 0, 1)
+        k = k * k * (3 - 2 * k)
+        tamanho = 10 + 100 * k
+    } else if (t < 1.42) {
+        var k = clamp((t - 0.62) / 0.8, 0, 1)
+        k = k * k * (3 - 2 * k)
+        tamanho = 110 * (1 - k)
     }
-    centered(89, "DOODLE", 28, make_color_rgb(255 * k, 196 * k, 0))
-    centered(119, "CONSOLE DE JOGOS PEQUENOS", 9, make_color_rgb(190 * k, 195 * k, 203 * k))
-    draw_rectangle(96, 143, 128, 2, 0x3D3B32, 0.8)
-    draw_rectangle(96, 143, 128 * min(1, t / 2.8), 2, 0xFFC400, 0.9)
-    centered(156, "INICIANDO O SISTEMA", 8, make_color_rgb(160 * k, 164 * k, 170 * k))
+    if (tamanho > 0) { draw_sprite("firmware/doodle.png", 160 - tamanho / 2, 90 - tamanho / 2, tamanho, tamanho, 1) }
 }
 
 // O console desliga quando a raiz do firmware morre: é o menu que pede, depois de confirmar.
@@ -43,6 +39,3 @@ function desligar() {
     instance_destroy()
 }
 
-function centered(y, s, size, color) {
-    draw_text((320 - string_width(s, size)) / 2, y, s, size, color)
-}

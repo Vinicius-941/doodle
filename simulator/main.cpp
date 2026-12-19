@@ -95,6 +95,7 @@ static WallClock wallClock;
 static bool wallClockConfigured = false;
 static std::string crash;
 static bool fullscreen = false;    // janela em tela cheia agora
+static bool largeText = false;
 static int pedidoTelaCheia = -1;   // o firmware pediu (0/1); aplicado no quadro, onde a janela existe
 static const int JOGADORES = 2;
 static bool keyDown[256];
@@ -122,6 +123,10 @@ static const long long MAX_CHAMADAS = 600;     // desenhos por quadro
 static const long long MAX_MIDIA = 8 << 20;    // 8 MB de textura + som juntos
 static std::map<GLuint, long long> listaTris;  // triângulos de cada display list
 static double fpsValue = 0, fpsWorst = 0;
+static std::size_t gameStateBytes = 0, gameStatePeakBytes = 0;
+static std::uint64_t installedGamesBytes = 0;
+static bool installedGamesBytesValid = true;
+static double installedGamesSampleAt = -1;
 static double dt = 0;         // real seconds since the last frame
 static double timeScale = 1;  // games pause with time.set_scale(0); UI keeps going on time.unscaled_delta
 
@@ -513,7 +518,7 @@ static std::map<int, Font> fonts;
 // O menor tamanho que ainda tem traço nesta tela é 9: pedir menos desenha em 9, para não virar mancha.
 // Medir e desenhar passam por aqui, então o layout de quem pediu 8 continua batendo com o que aparece.
 static const Font& font(int size) {
-    size = std::clamp(size, 9, 96);
+    size = std::clamp(size + (largeText ? 2 : 0), 9, 96);
     if (auto it = fonts.find(size); it != fonts.end()) return it->second;
     Font f;
     HDC dc = CreateCompatibleDC(nullptr);
@@ -880,6 +885,11 @@ static std::vector<std::shared_ptr<ObjectDef>> program(const std::string& dir, b
 }
 
 static void load(Program& prog, const std::string& id, const std::string& dir, const fs::path& base, bool privileged) {
+    if (id != "sistema") {
+        const auto used = doodle::catalog::installedBytesAll(root / "games");
+        if (used > doodle::catalog::kInstalledGamesQuotaBytes)
+            throw std::runtime_error("execução bloqueada: jogos instalados excedem a cota de 2048 MiB");
+    }
     prog = Program{};
     prog.id = id;
     prog.base = base;
@@ -1925,6 +1935,13 @@ static void registerSdk() {
     });
     vm.addNative("store_info", [](Instance&, Args& a) { return Value(catalogItem(str(a, 0)).info); });
     vm.addNative("store_size", [](Instance&, Args& a) { return Value((double)catalogItem(str(a, 0)).size); });
+    vm.addNative("store_storage_used", [](Instance&, Args&) {
+        return Value(double(installedGamesBytes));
+    });
+    vm.addNative("store_storage_free", [](Instance&, Args&) {
+        const auto quota = doodle::catalog::kInstalledGamesQuotaBytes;
+        return Value(double(installedGamesBytes >= quota ? 0 : quota - installedGamesBytes));
+    });
     vm.addNative("game_title", [](Instance&, Args& a) {  // "titulo:" do info.txt; sem isso, o próprio id
         std::string id = str(a, 0), t = infoField(id, "titulo");
         return Value(t.empty() ? id : t);
@@ -1949,6 +1966,10 @@ static void registerSdk() {
     vm.addNative("system_fullscreen", [](Instance&, Args& a) {  // com argumento liga/desliga; sem, só responde
         if (!a.empty()) pedidoTelaCheia = truthy(a[0]) ? 1 : 0;
         return Value(pedidoTelaCheia >= 0 ? pedidoTelaCheia == 1 : fullscreen);
+    });
+    vm.addNative("system_text_large", [](Instance&, Args& a) {
+        if (!a.empty()) largeText = truthy(a[0]);
+        return Value(largeText);
     });
     vm.addNative("system_delete_save", [](Instance&, Args& a) {
         std::error_code ec;
@@ -2050,8 +2071,13 @@ static void frame() {
             scene.erase(std::remove_if(scene.begin(), scene.end(), [](auto& i) { return !i->alive; }), scene.end());
         },
         [&] {
-            // Approximate reachable VM state after callbacks, excluding shared media and host allocations.
-            doodle::vm_memory::enforceGameBudget(active->scene);
+            // This enforces the official logical Doo-state profile after callbacks.
+            // The monitor labels it as an estimate; it does not claim a process heap cap.
+            const auto measured = doodle::vm_memory::estimateGameRuntime(active->scene);
+            gameStateBytes = active == &game ? measured.total() : 0;
+            gameStatePeakBytes = std::max(gameStatePeakBytes, gameStateBytes);
+            if (active == &game && measured.exceeds())
+                throw doodle::vm_memory::BudgetExceeded(measured.total(), doodle::vm_memory::kDefaultGameBudgetBytes);
         }
         }, timeScale > 0);
     } catch (const std::exception& e) {
@@ -2341,14 +2367,25 @@ int main(int argc, char** argv) {
             fprintf(stderr, "orçamento do console estourado: %lld triângulos (máx %lld), %lld desenhos (máx %lld), %.1f MB de mídia (máx %lld MB)\n",
                     quadro.tris, MAX_TRIS, quadro.chamadas, MAX_CHAMADAS, midia / 1048576.0, MAX_MIDIA >> 20);
         }
+        if (elapsed - installedGamesSampleAt >= 1.0 || installedGamesSampleAt < 0) {
+            installedGamesSampleAt = elapsed;
+            try { installedGamesBytes = doodle::catalog::installedBytesAll(root / "games"); installedGamesBytesValid = true; }
+            catch (...) { installedGamesBytesValid = false; }
+        }
         if (showFps) {
-            char buf[80];
-            snprintf(buf, sizeof buf, "%.0f fps  %.1f ms  pior %.1f", fpsValue, fpsValue > 0 ? 1000 / fpsValue : 0.0,
-                     fpsWorst * 1000);
-            rect(W - 116, 3, 113, 23, 0x000000, 0.45);
-            text(W - 113, 4, buf, 9, 0x9BE86B);
-            snprintf(buf, sizeof buf, "%lld tri  %lld des  %.1f MB", quadro.tris, quadro.chamadas, midia / 1048576.0);
-            text(W - 113, 14, buf, 9, estourou ? 0xFF6B6B : 0x9BE86B);
+            char buf[128];
+            rect(2, 2, 196, 44, 0x000000, 0.72);
+            snprintf(buf, sizeof buf, "%.0f fps  %.1f ms  max %.1f", fpsValue, fpsValue > 0 ? 1000 / fpsValue : 0.0, fpsWorst * 1000);
+            text(5, 4, buf, 9, 0x9BE86B);
+            snprintf(buf, sizeof buf, "%lld tri  %lld draw  %.1f MiB", quadro.tris, quadro.chamadas, midia / 1048576.0);
+            text(5, 14, buf, 9, estourou ? 0xFF6B6B : 0x9BE86B);
+            snprintf(buf, sizeof buf, "RAM Doo ~%.1f / 32 MiB (pico %.1f)", gameStateBytes / 1048576.0, gameStatePeakBytes / 1048576.0);
+            text(5, 24, buf, 9, gameStateBytes > doodle::vm_memory::kDefaultGameBudgetBytes ? 0xFF6B6B : 0x9BE86B);
+            if (installedGamesBytesValid)
+                snprintf(buf, sizeof buf, "Jogos %.1f usados / %.1f livres MiB", installedGamesBytes / 1048576.0,
+                         std::max<std::uint64_t>(0, doodle::catalog::kInstalledGamesQuotaBytes - std::min(installedGamesBytes, doodle::catalog::kInstalledGamesQuotaBytes)) / 1048576.0);
+            else snprintf(buf, sizeof buf, "Jogos: leitura indisponível");
+            text(5, 34, buf, 9, installedGamesBytesValid ? 0xE8D46B : 0xFF6B6B);
         }
         present(rc);
         if (simulatorAudioSourceTracker) simulatorAudioSourceTracker->update();

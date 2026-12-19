@@ -56,8 +56,10 @@ static void registerCompileEnvironment(VM& vm) {
     vm.constants["btn_action_2"] = Value(double(BTN_ACTION_2));
     vm.constants["btn_action_3"] = Value(double(BTN_ACTION_3));
     vm.constants["btn_action_4"] = Value(double(BTN_ACTION_4));
-    vm.constants["delta_time"] = Value(1.0 / 60.0);
-    vm.constants["delta_time_real"] = Value(1.0 / 60.0);
+    vm.constants["btn_l2"] = Value(double(BTN_L));
+    vm.constants["btn_r2"] = Value(double(BTN_R));
+    vm.constants["btn_l"] = Value(double(BTN_L));
+    vm.constants["btn_r"] = Value(double(BTN_R));
     const char* meshes[] = {"cube", "sphere", "cylinder", "capsule", "plane"};
     for (int i = 0; i < 5; ++i) vm.constants[std::string("mesh_") + meshes[i]] = Value(double(i));
     vm.constants["lt_directional"] = Value(0.0); vm.constants["lt_point"] = Value(1.0); vm.constants["lt_spot"] = Value(2.0);
@@ -66,6 +68,8 @@ static void registerCompileEnvironment(VM& vm) {
                                      {"volume", Value(1.0)}, {"loop", Value(false)}, {"range", Value(20.0)}};
 
     const char* hostNatives[] = {
+        "language", "region", "ram_used", "ram_limit", "ram_peak", "frame_rate",
+        "button_check_released", "direction_x", "direction_y", "audio_listener", "audio_play_at", "audio_stop_sound",
         "audio_play_loop", "audio_play_sound", "audio_play_tone", "audio_source_play", "audio_source_stop", "centered",
         "button_check", "button_check_pressed", "button_key", "button_name", "camera_set", "camera_set_ortho",
         "clock_date", "clock_time", "delta_time", "delta_time_real", "draw_mesh", "draw_mesh_mix", "draw_terrain",
@@ -76,7 +80,8 @@ static void registerCompileEnvironment(VM& vm) {
         "string_width", "string_wrap", "store_available", "store_busy",
         "store_can_uninstall", "store_error", "store_icon", "store_info", "store_install", "store_progress",
         "store_ready", "store_refresh", "store_set_url", "store_default_url", "store_size", "store_title", "store_uninstall",
-        "system_clock_config", "system_clock_offset", "system_delete_save", "system_fullscreen", "system_home",
+        "store_storage_free", "store_storage_used",
+        "system_clock_config", "system_clock_offset", "system_delete_save", "system_fullscreen", "system_home", "system_text_large",
         "system_launch", "system_volume", "time_scale", "time_set_scale", "trigger_l", "trigger_r"
     };
     for (const char* name : hostNatives) {
@@ -97,14 +102,15 @@ static int check(const fs::path& root) {
     try { compileProgram(root / "firmware", true); std::cout << "ok    firmware\n"; }
     catch (const std::exception& e) { std::cerr << "ERRO  firmware: " << e.what() << '\n'; return 1; }
     std::vector<fs::path> games;
+    const fs::path gameRoot = fs::exists(root / "games") ? root / "games" : root / "templates";
     std::error_code ec;
-    for (fs::directory_iterator it(root / "games", ec), end; !ec && it != end; it.increment(ec))
+    for (fs::directory_iterator it(gameRoot, ec), end; !ec && it != end; it.increment(ec))
         if (it->is_directory(ec)) games.push_back(it->path());
-    if (ec) { std::cerr << "ERRO  jogos: não foi possível listar games/\n"; return 1; }
+    if (ec) { std::cerr << "ERRO  projetos: não foi possível listar " << gameRoot.u8string() << "/\n"; return 1; }
     std::sort(games.begin(), games.end());
     for (const auto& game : games) {
         if (!fs::exists(game / "main.doo", ec)) continue;
-        try { compileProgram(game, false); std::cout << "ok    " << game.filename().u8string() << '\n'; }
+        try { compileProgram(game, false); std::cout << "ok    " << (gameRoot.filename() == "templates" ? "modelo " : "jogo ") << game.filename().u8string() << '\n'; }
         catch (const std::exception& e) { std::cerr << "ERRO  " << game.filename().u8string() << ": " << e.what() << '\n'; return 1; }
     }
     return 0;

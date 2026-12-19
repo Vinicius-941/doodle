@@ -18,7 +18,7 @@ function create() {
     canvas.active = false
     cFuso = canvas.field("Offset UTC em minutos", 20, 28, 280, "0")
     cFuso.max = 5
-    cHora = canvas.field("Hora manual: AAAAMMDDHHMM", 20, 52, 280, "")
+    cHora = canvas.field("Hora manual (12 dígitos)", 20, 52, 280, "")
     cHora.max = 12
     bModo = canvas.button("Modo", 20, 78, 280, 18)
     bSalvar = canvas.button("Aplicar e voltar", 20, 102, 280, 18)
@@ -46,8 +46,8 @@ function fechar() {
 function step() {
     if (!aberta) { return }
     if (!canvas.active && !button_check(btn_a) && !button_check(btn_b)) { canvas.active = true }
-    bModo.text = "Hora manual: não"
-    if (manual) { bModo.text = "Hora manual: sim" }
+    bModo.text = "Relógio do sistema"
+    if (manual) { bModo.text = "Hora manual ativa" }
     if (bModo.clicked) { manual = !manual; aviso = "" }
     if (bSalvar.clicked) { aplicar() }
     if (button_check_pressed(btn_b) && !cFuso.holding() && !cHora.holding()) { fechar() }
@@ -83,9 +83,8 @@ function formatarHora(digitos) {
 
 function draw() {
     if (!aberta) { return }
-    xmb.fundoApp("RELÓGIO", "CONFIGURAÇÕES")
-    draw_text(20, 128, "Fuso fixo; regras regionais/DST não se aplicam.", 9, 0xD8DCE4, 0.9)
-    draw_text(20, 140, "Manual avança com o relógio monotônico.", 9, 0xD8DCE4, 0.9)
-    if (aviso != "") { draw_text(20, 153, aviso, 9, 0xFFE070, 0.95) }
-    draw_text(6, 167, "A altera   Start confirma campo   B volta", 9, 0xFFFFFF, 0.75)
+    xmb.fundoApp("Relógio", "")
+    draw_text(20, 128, "Fuso fixo. Sem ajuste sazonal.", 9, 0x79551A, 0.9)
+    draw_text(20, 140, "Manual segue o tempo do sistema.", 9, 0x79551A, 0.9)
+    if (aviso != "") { draw_text(20, 153, aviso, 9, xmb.corTema(), 0.95) }
 }

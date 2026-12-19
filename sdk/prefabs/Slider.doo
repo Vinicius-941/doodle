@@ -9,7 +9,7 @@ var min = 0
 var max = 100
 var step = 10
 var size = 10
-var background = 0x12141A
+var background = 0xF1DDA9
 var changed = false
 
 function focusable() { return visible }
@@ -28,11 +28,11 @@ function reset() {
 function paint(focused, t) {
     var bg = background
     var tinta = color
-    var trilho = 0xFFFFFF
+    var trilho = 0xA56800
     var a = 0.8 * alpha
     if (focused) {
         bg = accent
-        if (accent == 0xFFC400) { tinta = 0x08090A; trilho = 0x08090A }
+        tinta = 0x67450E
         a = (0.8 + 0.2 * sin(t * 5)) * alpha
     }
     draw_rectangle(x, y, w, h, bg, a)

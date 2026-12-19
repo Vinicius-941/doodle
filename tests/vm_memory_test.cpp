@@ -27,6 +27,7 @@ int main() {
     if (measured.total() != measured.instances + measured.arrays + measured.structs + measured.stringPayloads) return 4;
     if (measured.exceeds(kDefaultGameBudgetBytes)) return 5;
     if (!measured.exceeds(1)) return 6;
+    if (measured.exceeds(kInternal16MiBComparisonBytes)) return 10;
 
     // Structs are traversed once even when referenced more than once, including cycles.
     auto structure = std::make_shared<Struct>();
@@ -36,7 +37,8 @@ int main() {
     const auto withStruct = estimateGameRuntime({instance});
     if (withStruct.structs == 0 || withStruct.total() <= measured.total()) return 7;
 
-    // A large live game string crosses the default target; this target does not include media.
+    // A large live game string crosses the official 32 MiB target; the 16 MiB
+    // reference is internal-only and never exposed as a selectable profile.
     array->push_back(Value(std::string(kDefaultGameBudgetBytes + 1, 'm')));
     const auto overBudget = estimateGameRuntime({instance});
     if (!overBudget.exceeds()) return 8;

@@ -1,0 +1,3 @@
+titulo: Mirante 3D
+descricao: Gire a câmera com o direcional e troque a forma com A.
+versao: 1.0

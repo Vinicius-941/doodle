@@ -97,6 +97,27 @@ if ($null -eq $item) { throw "jogo não encontrado no catálogo local: $Instalar
 $destinoPath = [IO.Path]::GetFullPath($Destino)
 $final = Join-Path $destinoPath $item.Id
 if (Test-Path -LiteralPath $final) { throw "já existe uma pasta para '$($item.Id)'; não vou substituir jogo nem save" }
+$quotaJogos = [uint64](2048 * 1024 * 1024)
+$usoJogos = [uint64]0
+if (Test-Path -LiteralPath $destinoPath) {
+    foreach ($pastaInstalada in Get-ChildItem -LiteralPath $destinoPath -Directory -Force) {
+        if ($pastaInstalada.Name -notmatch '^[A-Za-z0-9_-]{1,80}$' -or ($pastaInstalada.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        foreach ($arquivoInstalado in Get-ChildItem -LiteralPath $pastaInstalada.FullName -File -Recurse -Force) {
+            if ($arquivoInstalado.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if ([uint64]$arquivoInstalado.Length -gt ([uint64]::MaxValue - $usoJogos)) { $usoJogos = [uint64]::MaxValue; break }
+            $usoJogos += [uint64]$arquivoInstalado.Length
+        }
+    }
+}
+$entradaJogos = [uint64]15 # bytes of the .loja marker written below
+foreach ($arquivoCatalogo in $item.Arquivos) {
+    if ([uint64]$arquivoCatalogo.Tamanho -gt ([uint64]::MaxValue - $entradaJogos)) { $entradaJogos = [uint64]::MaxValue; break }
+    $entradaJogos += [uint64]$arquivoCatalogo.Tamanho
+}
+if ($usoJogos -gt $quotaJogos -or $entradaJogos -gt ($quotaJogos - $usoJogos)) {
+    $livre = if ($usoJogos -ge $quotaJogos) { [uint64]0 } else { $quotaJogos - $usoJogos }
+    throw "sem espaço na cota de 2048 MiB para jogos (livre: $livre bytes)"
+}
 New-Item -ItemType Directory -Path $destinoPath -Force | Out-Null
 $parcial = Join-Path $destinoPath ($item.Id + '.local-parcial-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $parcial | Out-Null

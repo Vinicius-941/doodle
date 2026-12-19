@@ -138,7 +138,7 @@ function interface() {
     faixa.color = 0xFFE070
 
     titulo = instance_create(Canvas)
-    escurecer(titulo, 0.35)
+    escurecer(titulo, 0.58)
     centrado(titulo, "Vale das Moedas", 22, 26)
     centrado(titulo, "Pegue as moedas. Pule nas bolotas!", 54, 10)
     bJogar = titulo.button("Jogar", 110, 78, 100, 20)
@@ -170,6 +170,7 @@ function interface() {
 
 function centrado(canvas, s, y, tamanho) {
     var t = canvas.text(s, 0, y, tamanho)
+    t.color = 0xFFFFFF
     t.w = 320
     t.align = "center"
     return t

@@ -13,7 +13,10 @@
 
 namespace doodle::vm_memory {
 
-constexpr std::size_t kDefaultGameBudgetBytes = 16u * 1024u * 1024u;
+// Official reference profile. The older 16 MiB figure remains only as an
+// internal comparison point for tests; it is never a user-facing profile.
+constexpr std::size_t kDefaultGameBudgetBytes = 32u * 1024u * 1024u;
+constexpr std::size_t kInternal16MiBComparisonBytes = 16u * 1024u * 1024u;
 
 struct Estimate {
     std::size_t instances = 0;

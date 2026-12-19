@@ -1,49 +1,33 @@
 object Config
 
-// Configurações como aplicativo: volume, tema, endereço da loja (pelo teclado da tela), tela cheia, a
-// tela de controles e o "sobre". O XMB abre e sai de cena, do mesmo jeito que na loja.
-
+// Carrossel horizontal de ajustes. O valor selecionado ocupa a tela; os controles mudam com a opção.
 var xmb
 var aberta = false
+var op = 0
 var canvas
-var sVolume
-var bTema
-var bPapel
-var bCatalogo
 var cLoja
-var bTela
-var bControles
-var bRelogio
-var controles        // a tela de controles (Controles.doo)
-var relogio          // tela de data e fuso
-var urlSalva = ""    // último endereço guardado, para saber quando mudou de verdade
 var editandoLoja = false
-var resumo = ""      // quantos jogos e quanto ocupam; medir disco é caro, então só ao abrir
+var urlSalva = ""
+var confirmandoDesligar = false
+var controles
+var relogio
+var nomes = ["Volume", "Tom", "Plano de fundo", "Catálogo", "Tela cheia", "Texto maior", "Relógio", "Controles", "Desligar"]
 
 function create() {
     canvas = instance_create(Canvas)
     canvas.visible = false
     canvas.active = false
-    sVolume = canvas.slider("Volume geral", 8, 31, 184, 0, 100, save_get("volume", 80))
-    bTema = canvas.button("Cor de destaque", 8, 57, 184, 17)
-    bPapel = canvas.button("Plano de fundo", 8, 80, 184, 17)
-    bCatalogo = canvas.button("Catálogo gratuito", 8, 108, 184, 17)
-    cLoja = canvas.field("Endereço do catálogo", 8, 108, 304, save_get("loja", store_default_url()))
-    cLoja.visible = false
+    cLoja = canvas.field("Endereço do catálogo", 24, 131, 272, save_get("loja", store_default_url()))
     cLoja.max = 240
+    cLoja.visible = false
     urlSalva = cLoja.value
-    bRelogio = canvas.button("Relógio", 8, 138, 88, 18)
-    bTela = canvas.button("Tela cheia", 100, 138, 100, 18)
-    bControles = canvas.button("Controles", 204, 138, 108, 18)
 }
 
 function abrir() {
     aberta = true
-    resumo = medirJogos()
-    canvas.visible = true
-    canvas.active = false   // espera soltar o A que abriu
+    canvas.visible = false
+    canvas.active = false
     canvas.tint(xmb.corTema())
-    canvas.focus_on(sVolume)
 }
 
 function fechar() {
@@ -53,116 +37,123 @@ function fechar() {
     if (xmb) { xmb.voltar() }
 }
 
-function voltar() {   // a tela de controles fechou
-    canvas.visible = true
-    canvas.active = false   // espera soltar o B que fechou a outra tela
-    audio_play_tone(520, 50)
+function voltar() {
+    canvas.visible = false
+    canvas.active = false
+    audio_play_tone(520, 35)
 }
 
-function relogioVoltou() {   // a tela de relógio fechou
-    voltar()
-}
+function relogioVoltou() { voltar() }
 
 function step() {
     if (!aberta) { return }
     if ((controles && controles.aberta) || (relogio && relogio.aberta)) { return }
-    if (!canvas.active && !button_check(btn_a) && !button_check(btn_b)) { canvas.active = true }
-    bTema.text = "Tema: " + xmb.temaNomes[xmb.tema]
-    bPapel.text = "Fundo: " + xmb.papelNomes[xmb.papel]
-    bTela.text = "Tela cheia: não"
-    if (system_fullscreen()) { bTela.text = "Tela cheia: sim" }
-    if (sVolume.changed) {
-        xmb.volume = sVolume.value
-        system_volume(sVolume.value / 100)
-        save_set("volume", sVolume.value)
+    if (confirmandoDesligar) {
+        if (button_check_pressed(btn_a) && xmb.raiz) { xmb.raiz.desligar() }
+        if (button_check_pressed(btn_b)) { confirmandoDesligar = false }
+        return
     }
-    if (bTela.clicked) {
-        var liga = !system_fullscreen()
-        system_fullscreen(liga)
-        save_set("telaCheia", liga)   // o console liga assim na próxima vez
-        audio_play_tone(660, 40)
-    }
-    if (bControles.clicked) {
-        if (!controles) {
-            controles = instance_create(Controles)
-            controles.config = self
-            controles.xmb = xmb
+    if (editandoLoja) {
+        if (!cLoja.holding() && cLoja.value != urlSalva) {
+            urlSalva = cLoja.value
+            store_set_url(urlSalva)
+            save_set("loja", urlSalva)
         }
-        canvas.visible = false
-        canvas.active = false
-        controles.abrir()
-        audio_play_tone(880, 60)
-    }
-    if (bRelogio.clicked) {
-        if (!relogio) {
-            relogio = instance_create(Relogio)
-            relogio.config = self
-            relogio.xmb = xmb
+        if (button_check_pressed(btn_b) && !cLoja.holding()) {
+            editandoLoja = false
+            cLoja.visible = false
+            canvas.visible = false
         }
-        canvas.visible = false
-        canvas.active = false
-        relogio.abrir()
-        audio_play_tone(880, 60)
+        return
     }
-    if (bTema.clicked) {
+    if (button_check_pressed(btn_left)) { op = (op + array_length(nomes) - 1) % array_length(nomes); audio_play_tone(520, 24) }
+    if (button_check_pressed(btn_right)) { op = (op + 1) % array_length(nomes); audio_play_tone(520, 24) }
+    if (button_check_pressed(btn_b)) { fechar(); return }
+    if (button_check_pressed(btn_a)) { aplicar() }
+}
+
+function aplicar() {
+    if (op == 0) {
+        xmb.volume = (xmb.volume + 10) % 110
+        if (xmb.volume > 100) { xmb.volume = 0 }
+        system_volume(xmb.volume / 100)
+        save_set("volume", xmb.volume)
+    } else if (op == 1) {
         xmb.tema = (xmb.tema + 1) % array_length(xmb.temaNomes)
         save_set("tema", xmb.tema)
-        canvas.tint(xmb.corTema())   // o tema novo vale já nesta tela
-        audio_play_tone(660, 40)
-    }
-    if (bPapel.clicked) {
+        canvas.tint(xmb.corTema())
+    } else if (op == 2) {
         xmb.papel = (xmb.papel + 1) % array_length(xmb.papelNomes)
         save_set("papel", xmb.papel)
-        audio_play_tone(660, 40)
-    }
-    bCatalogo.text = "Catálogo: local"
-    if (urlSalva != store_default_url()) { bCatalogo.text = "Catálogo: personalizado" }
-    if (bCatalogo.clicked) {
+    } else if (op == 3) {
         editandoLoja = true
+        canvas.visible = true
+        canvas.active = true
         cLoja.visible = true
         canvas.focus_on(cLoja)
+    } else if (op == 4) {
+        var liga = !system_fullscreen()
+        system_fullscreen(liga)
+        save_set("telaCheia", liga)
+    } else if (op == 5) {
+        var maior = !system_text_large()
+        system_text_large(maior)
+        save_set("textoMaior", maior)
+    } else if (op == 6) {
+        if (!relogio) { relogio = instance_create(Relogio); relogio.config = self; relogio.xmb = xmb }
+        relogio.abrir()
+    } else if (op == 7) {
+        if (!controles) { controles = instance_create(Controles); controles.config = self; controles.xmb = xmb }
+        controles.abrir()
+    } else if (op == 8) {
+        confirmandoDesligar = true
     }
-    if (editandoLoja && !cLoja.holding() && cLoja.value != urlSalva) {   // fechou o teclado com um endereço novo
-        urlSalva = cLoja.value
-        store_set_url(urlSalva)
-        save_set("loja", urlSalva)
-        audio_play_tone(880, 60)
-    }
-    if (editandoLoja && button_check_pressed(btn_b) && !cLoja.holding()) {
-        editandoLoja = false
-        cLoja.visible = false
-        canvas.focus_on(bCatalogo)
-    } else if (button_check_pressed(btn_b) && !cLoja.holding()) { fechar() }
+    audio_play_tone(660, 35)
+}
+
+function valorAtual() {
+    if (op == 0) { return xmb.volume + "%" }
+    if (op == 1) { return xmb.temaNomes[xmb.tema] }
+    if (op == 2) { return xmb.papelNomes[xmb.papel] }
+    if (op == 3) { if (urlSalva == store_default_url()) { return "Catálogo local" }; return "Catálogo pessoal" }
+    if (op == 4) { if (system_fullscreen()) { return "Ativa" }; return "Janela" }
+    if (op == 5) { if (system_text_large()) { return "Aumentado" }; return "Padrão" }
+    if (op == 6) { return clock_date() + "  " + clock_time() }
+    return "Teclas e controle"
 }
 
 function draw() {
     if (!aberta || (controles && controles.aberta) || (relogio && relogio.aberta)) { return }
-    xmb.fundoApp("PERSONALIZAÇÃO", "SISTEMA")
-    draw_rectangle(0, 16, 320, 147, 0x050608, 0.68)
-    xmb.papelMini(204, 25, 108, 57)
-    draw_text(204, 86, "PRÉVIA DO PAPEL", 8, xmb.corTema())
-    draw_text(204, 101, resumo, 8, 0xE3E6EA)
-    draw_text(204, 116, estadoLoja(), 8, 0xAEB5BE)
-    draw_text(204, 128, "320 × 180  •  16:9", 8, 0xAEB5BE)
-
-    var dica = "A altera   setas ajustam   B volta"
-    if (cLoja.holding()) { dica = "Escrevendo o endereço da loja" }
-    draw_text(6, 167, dica, 9, 0xFFFFFF, 0.75)
-}
-
-function medirJogos() {
-    var jogos = game_list()
-    var bytes = 0
-    for (var i = 0; i < array_length(jogos); i += 1) {
-        bytes += game_size(jogos[i])
+    xmb.fundo()
+    var anterior = (op + array_length(nomes) - 1) % array_length(nomes)
+    var seguinte = (op + 1) % array_length(nomes)
+    simbolo(anterior, 20, 65, 32, 0.35)
+    simbolo(seguinte, 268, 65, 32, 0.35)
+    simbolo(op, 116, 39, 88, 1)
+    xmb.centrado(126, nomes[op], 14, xmb.corTema())
+    xmb.centrado(148, valorAtual(), 10, 0x79551A)
+    if (op == 0) {
+        for (var i = 0; i < 10; i += 1) {
+            var a = 0.22
+            if (i < floor(xmb.volume / 10)) { a = 1 }
+            draw_rectangle(96 + i * 13, 166, 9, 4, xmb.corTema(), a)
+        }
     }
-    var quanto = max(1, floor(bytes / 1024)) + " KB"
-    if (bytes >= 1048576) { quanto = floor(bytes / 104857.6) / 10 + " MB" }
-    return array_length(jogos) + " jogos instalados (" + quanto + ")"
+    if (confirmandoDesligar) {
+        xmb.caixaTema(28, 58, 264, 62)
+        xmb.centrado(70, "Desligar o console?", 12, 0x67450E)
+        xmb.centrado(94, "A confirma    B cancela", 10, 0x79551A)
+    }
 }
 
-function estadoLoja() {
-    if (store_error() != "") { return "loja: sem resposta" }
-    if (store_ready()) { return "loja no ar" }
-    return "loja não consultada"
+function simbolo(que, x, y, s, a) {
+    if (que == 0) { draw_sprite("firmware/icons/speaker-high.png", x, y, s, s, a) }
+    else if (que == 1) { draw_sprite("firmware/icons/palette.png", x, y, s, s, a) }
+    else if (que == 2) { draw_sprite("firmware/icons/image.png", x, y, s, s, a) }
+    else if (que == 3) { draw_sprite("firmware/icons/globe.png", x, y, s, s, a) }
+    else if (que == 4) { draw_sprite("firmware/icons/corners-out.png", x, y, s, s, a) }
+    else if (que == 5) { draw_sprite("firmware/icons/text-aa.png", x, y, s, s, a) }
+    else if (que == 6) { draw_sprite("firmware/icons/clock.png", x, y, s, s, a) }
+    else if (que == 7) { draw_sprite("firmware/icons/game-controller.png", x, y, s, s, a) }
+    else { draw_sprite("firmware/icons/power.png", x, y, s, s, a) }
 }

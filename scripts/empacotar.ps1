@@ -28,7 +28,7 @@ New-Item -ItemType Directory $destino -Force | Out-Null
 Copy-Item $doodle $destino
 if ($IsWindows -or $env:OS -eq "Windows_NT") {
     # vcpkg app-local deployment places SDL/cURL/OpenSSL runtime DLLs beside the executable.
-    Get-ChildItem (Split-Path -Parent $doodle) -Filter "*.dll" -File | Where-Object { $_.Name -notmatch '^(api-ms-win-|ext-ms-win-)' } | Copy-Item -Destination $destino -Force
+    Get-ChildItem (Split-Path -Parent $doodle) -Filter "*.dll" -File | Where-Object { $_.Name -notmatch '^(api-ms-win-|ext-ms-win-|SDL2_ttf\.dll$)' } | Copy-Item -Destination $destino -Force
     $objdump = Get-Command objdump -ErrorAction SilentlyContinue
     if ($objdump) {
         $searchDirs = @((Split-Path -Parent $doodle)) + @($env:PATH -split ';' | Where-Object { $_ -and (Test-Path -LiteralPath $_) -and $_ -notmatch '(?i)\\(system32|syswow64)(\\|$)' })

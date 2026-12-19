@@ -1,38 +1,37 @@
 object Loja
 
-// A loja como aplicativo: ocupa a tela inteira, com lista à esquerda, detalhes do jogo à direita, busca
-// pelo teclado da tela e barra de progresso do download. O XMB abre esta tela e some enquanto ela está no ar.
-
-var xmb                  // quem abriu, para devolver o controle no B
+// Catálogo em carrossel; a mesma seleção sobrevive ao voltar para a biblioteca.
+var xmb
 var aberta = false
 var canvas
 var busca
-var lista
-var acao
-var ids = []             // catálogo inteiro
-var filtrados = []       // o que a busca deixou passar
+var ids = []
+var filtrados = []
+var sel = 0
+var visual = 0
 var baixando = ""
-var recado = ""          // erro do último download, mostrado no rodapé
+var recado = ""
+var buscando = false
 
 function create() {
     canvas = instance_create(Canvas)
     canvas.visible = false
     canvas.active = false
-    busca = canvas.field("Buscar", 6, 18, 150, "")
-    busca.max = 14
-    busca.placeholder = "tudo"
-    lista = canvas.list(6, 36, 150, 112, [])
-    acao = canvas.button("Instalar", 166, 144, 144, 16)
+    busca = canvas.field("Buscar", 24, 128, 272, "")
+    busca.max = 28
+    busca.placeholder = "Buscar jogos"
+    busca.visible = false
     store_set_url(save_get("loja", store_default_url()))
 }
 
 function abrir() {
     aberta = true
-    canvas.visible = true
-    canvas.active = false   // o A que abriu a loja ainda está apertado: espera soltar
-    canvas.tint(xmb.corTema())
-    canvas.focus_on(lista)
-    busca.value = ""   // abrir a loja mostra a loja inteira, não a busca da vez passada
+    canvas.visible = false
+    canvas.active = false
+    busca.value = ""
+    buscando = false
+    sel = 0
+    visual = 0
     atualizar()
 }
 
@@ -43,72 +42,67 @@ function fechar() {
     if (xmb) { xmb.voltar() }
 }
 
-function atualizar() {   // pede o catálogo de novo
+function atualizar() {
     ids = []
+    filtrados = []
     recado = ""
     store_refresh()
 }
 
-// ---------- por quadro ----------
-
 function step() {
     if (!aberta) { return }
-    if (!canvas.active && !button_check(btn_a)) { canvas.active = true }
-    if (store_ready() && array_length(ids) == 0) {
-        ids = store_available()
-        filtrar()
-        canvas.focus_on(lista)   // chegou o catálogo: o foco vai para a lista, não para a busca
-    }
-    if (baixando != "" && !store_busy()) {   // acabou o download
+    if (store_ready() && array_length(ids) == 0) { ids = store_available(); filtrar() }
+    if (baixando != "" && !store_busy()) {
         recado = store_error()
-        if (recado == "") { recado = "Instalado!" }
+        if (recado == "") { recado = "Instalado" }
         baixando = ""
-        filtrar()
+        atualizar()
     }
     if (busca.changed) { filtrar() }
-    if (button_check_pressed(btn_b) && !busca.holding()) { fechar() }
-    if (button_check_pressed(btn_x) && !busca.holding() && !store_busy()) { atualizar() }
-    if (button_check_pressed(btn_y) && !busca.holding()) { desinstalar() }
-    if (acao.clicked || lista.clicked) { agir() }
-    acao.text = rotuloAcao()
+    if (buscando) {
+        if (!busca.holding() && button_check_pressed(btn_b)) { buscando = false; busca.visible = false; canvas.visible = false }
+        return
+    }
+    if (button_check_pressed(btn_b)) { fechar(); return }
+    if (button_check_pressed(btn_x) && !store_busy()) { atualizar() }
+    if (button_check_pressed(btn_y)) { buscar() }
+    if (button_check_pressed(btn_left) && array_length(filtrados) > 0) { sel = (sel + array_length(filtrados) - 1) % array_length(filtrados) }
+    if (button_check_pressed(btn_right) && array_length(filtrados) > 0) { sel = (sel + 1) % array_length(filtrados) }
+    if (button_check_pressed(btn_a)) { agir() }
+    visual += (sel - visual) * min(1, delta_time * 9)
+    if (abs(visual - sel) < 0.01) { visual = sel }
 }
 
-function atual() {   // id do jogo escolhido, ou "" se a lista está vazia
+function atual() {
     if (array_length(filtrados) == 0) { return "" }
-    return filtrados[clamp(lista.index, 0, array_length(filtrados) - 1)]
+    return filtrados[clamp(sel, 0, array_length(filtrados) - 1)]
 }
 
 function filtrar() {
+    var antes = atual()
     filtrados = []
-    var nomes = []
     var procura = string_lower(busca.value)
-    for (var i = 0; i < array_length(ids); i++) {
+    for (var i = 0; i < array_length(ids); i += 1) {
         var titulo = store_title(ids[i])
-        if (procura == "" || string_pos(procura, string_lower(titulo)) > 0) {
-            array_push(filtrados, ids[i])
-            array_push(nomes, titulo)
-        }
+        if (procura == "" || string_pos(procura, string_lower(titulo)) > 0) { array_push(filtrados, ids[i]) }
     }
-    lista.items = nomes
-    lista.index = clamp(lista.index, 0, max(0, array_length(nomes) - 1))
+    sel = 0
+    for (var i = 0; i < array_length(filtrados); i += 1) { if (filtrados[i] == antes) { sel = i } }
+    visual = sel
 }
 
-function rotuloAcao() {
-    var id = atual()
-    if (id == "") { return "-" }
-    if (baixando == id) { return floor(store_progress() * 100) + "%" }
-    if (store_busy()) { return "aguarde" }
-    if (game_installed(id)) { return "Abrir" }
-    return "Instalar " + tamanho(id)
+function buscar() {
+    buscando = true
+    busca.visible = true
+    canvas.visible = true
+    canvas.active = true
+    canvas.focus_on(busca)
 }
 
 function agir() {
     var id = atual()
     if (id == "" || store_busy()) { return }
-    if (game_installed(id)) {
-        system_launch(id)
-        return
-    }
+    if (game_installed(id)) { system_launch(id); return }
     baixando = id
     recado = ""
     store_install(id)
@@ -118,11 +112,11 @@ function desinstalar() {
     var id = atual()
     if (id == "" || !game_installed(id) || !store_can_uninstall(id)) { return }
     store_uninstall(id)
-    recado = "Desinstalado."
-    audio_play_tone(330, 150)
+    recado = "Removido"
+    atualizar()
 }
 
-function capa(id) {   // instalado: a capa do próprio jogo; só do catálogo: a que a loja baixou
+function capa(id) {
     if (game_installed(id)) { return "games/" + id + "/icon.png" }
     return store_icon(id)
 }
@@ -133,52 +127,37 @@ function tamanho(id) {
     return max(1, floor(b / 1024)) + " KB"
 }
 
-// ---------- desenho ----------
-
 function draw() {
     if (!aberta) { return }
-    xmb.fundoApp("LOJA DOODLE", string_shorten(cabecalho(), 230, 9))
-    detalhes()
-    var dica = "A instalar   X atualizar   Y desinstalar   B voltar"
-    if (busca.holding()) { dica = "Escrevendo a busca" }
-    draw_text(6, 167, dica, 9, 0xFFFFFF, 0.75)
-    if (recado != "") {
-        var curto = string_shorten(recado, 314 - string_width(dica, 9) - 12, 9)
-        draw_text(314 - string_width(curto, 9), 167, curto, 9, 0xFFE070, 0.95)
-    }
-}
-
-function cabecalho() {
-    if (store_error() != "" && baixando == "") { return store_error() }
-    if (array_length(ids) == 0) { return "conectando..." }
-    if (array_length(filtrados) == array_length(ids)) { return array_length(ids) + " jogos" }
-    return array_length(filtrados) + " de " + array_length(ids)
-}
-
-function detalhes() {
-    var id = atual()
-    acao.visible = id != ""
-    draw_rectangle(162, 18, 152, 144, 0x000000, 0.25)
-    if (id == "") {
-        draw_text(170, 70, "Nada por aqui", 10, 0xFFFFFF, 0.6)
+    xmb.fundo()
+    if (array_length(filtrados) == 0) {
+        if (store_busy()) { xmb.centrado(82, "Abrindo catálogo", 12, xmb.corTema()) }
+        else if (store_error() != "") { xmb.centrado(82, "Catálogo indisponível", 12, xmb.corTema()) }
+        else { xmb.centrado(82, "Catálogo vazio", 12, xmb.corTema()) }
         return
     }
-    if (!draw_sprite(capa(id), 166, 22, 144, 81, 1)) {
-        draw_rectangle(166, 22, 144, 81, 0x12141A, 1)
-        draw_text(170, 58, "sem imagem", 9, 0xFFFFFF, 0.5)
+    for (var i = 0; i < array_length(filtrados); i += 1) {
+        var d = i - visual
+        if (abs(d) > 1.2) { continue }
+        var p = 1 - min(1, abs(d))
+        var largura = 54 + 46 * p
+        var altura = largura * 0.55
+        var x = 160 + d * 112 - largura / 2
+        var y = 70 - altura / 2
+        draw_sprite(capa(filtrados[i]), x, y, largura, altura, 0.45 + p * 0.55)
     }
-    draw_text(166, 106, string_shorten(store_title(id), 100, 11), 11, 0xFFFFFF)
-    if (game_installed(id)) {
-        var marca = "instalado"
-        if (store_can_uninstall(id)) { marca = "da loja" }
-        draw_text(310 - string_width(marca, 9), 107, marca, 9, 0x7BD36B, 0.95)
-    }
-    var linhas = string_wrap(store_info(id), 144, 9)
-    for (var i = 0; i < array_length(linhas) && i < 2; i++) {
-        draw_text(166, 118 + i * 10, linhas[i], 9, 0xD8DCE4, 0.9)
-    }
-    if (baixando == id) {
-        draw_rectangle(166, 136, 144, 4, 0x000000, 0.5)
-        draw_rectangle(166, 136, 144 * store_progress(), 4, 0x7BD36B, 1)
+    var id = atual()
+    xmb.centrado(127, store_title(id), 14, xmb.corTema())
+    var linha = tamanho(id)
+    if (game_installed(id)) { linha = "Instalado" }
+    if (baixando == id) { linha = floor(store_progress() * 100) + "%" }
+    if (recado != "") { linha = recado }
+    xmb.centrado(150, linha, 10, 0x79551A)
+    var usadosMiB = floor(store_storage_used() / 104857.6) / 10
+    var livresMiB = floor(store_storage_free() / 104857.6) / 10
+    xmb.centrado(164, "Jogos " + usadosMiB + " MiB usados · " + livresMiB + " livres", 8, 0x79551A)
+    if (store_busy() && baixando == id) {
+        draw_rectangle(112, 171, 96, 3, 0xE0C783, 1)
+        draw_rectangle(112, 171, 96 * store_progress(), 3, xmb.corTema(), 1)
     }
 }

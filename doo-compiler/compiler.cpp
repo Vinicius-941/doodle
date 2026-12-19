@@ -92,6 +92,7 @@ struct FieldDecl {
 // One parsed .doo file, before its parent (extends) is merged in.
 struct Parsed {
     std::string name, parent, file;
+    std::map<std::string, std::pair<std::string,int>> imports;
     int line = 1;  // of the `object` declaration
     std::vector<std::string> uses;
     std::vector<FieldDecl> fields;
@@ -676,6 +677,9 @@ struct Codegen {
             }
             s = field(n->text);
             if (s >= 0) { emit(OP_GET_FIELD, s); break; }
+            if (auto dep = chain[owner]->imports.find(n->text); dep != chain[owner]->imports.end()) {
+                emit(OP_CONST, constant(Value(dep->second.first))); break;
+            }
             if (objects.count(n->text)) { emit(OP_CONST, constant(Value(n->text))); break; }  // object type = its name
             if (auto c = vm.constants.find(n->text); c != vm.constants.end()) {  // pi, btn_a, mesh_cube...
                 emit(OP_CONST, constant(c->second));
@@ -746,6 +750,14 @@ static Parsed parse(const SourceFile& src, const VM& vm) {
     Parser ps{lex(src.source, src.file), 0, src.file};
     Parsed out;
     out.file = src.file;
+    while (ps.accept("import")) {
+        const int line = ps.peek().line;
+        auto module = ps.ident();
+        auto alias = ps.accept("as") ? ps.ident() : module;
+        if (!out.imports.emplace(alias, std::make_pair(module,line)).second)
+            throw ps.err("importação repetida: " + alias);
+        ps.accept(";");
+    }
     ps.expect("object");
     out.name = ps.ident();
     out.line = ps.t[ps.p - 1].line;
@@ -921,6 +933,10 @@ std::vector<std::shared_ptr<ObjectDef>> compileAll(const std::vector<SourceFile>
         all[p.name] = &p;
         names.insert(p.name);
     }
+    for (const auto& module : parsed)
+        for (const auto& dep : module.imports)
+            if (!all.count(dep.second.first))
+                throw errorAt(module,dep.second.second,"módulo não encontrado: " + dep.second.first);
     std::vector<std::shared_ptr<ObjectDef>> out;
     for (auto& p : parsed)
         if (all.at(p.name) == &p) out.push_back(generate(p, all, vm, privileged, names));

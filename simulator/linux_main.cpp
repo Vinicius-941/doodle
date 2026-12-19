@@ -9,7 +9,6 @@
 
 #include <SDL.h>
 #include <SDL_image.h>
-#include <SDL_ttf.h>
 #include <SDL_opengl.h>
 #include "linux_render3d.h"
 #include "linux_audio.h"
@@ -17,6 +16,7 @@
 #include "curl_network.h"
 #include "openssl_signatures.h"
 #include "sdl_surface_pixels.h"
+#include "doodle_sans.h"
 #include "sdl_store.h"
 #include "local_file.h"
 #include "../engine/local_catalog.h"
@@ -41,6 +41,10 @@
 #endif
 
 namespace fs = std::filesystem;
+static std::size_t gameStateBytes = 0, gameStatePeakBytes = 0;
+static std::uint64_t installedGameBytes = 0;
+static bool installedGameBytesValid = true;
+static double installedGameBytesSample = -1;
 
 class LinuxInput final : public doodle::platform::Input {
 public:
@@ -174,14 +178,7 @@ public:
         : window(window), context(std::move(context)), resources(resources) {
         int flags = IMG_INIT_PNG | IMG_INIT_JPG;
         if ((IMG_Init(flags) & IMG_INIT_PNG) == 0) throw std::runtime_error("SDL_image PNG init failed");
-        if (TTF_Init() != 0) throw std::runtime_error(std::string("SDL_ttf: ") + TTF_GetError());
-        std::vector<std::string> candidates = {root + "/assets/fonts/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
-#if defined(_WIN32)
-        candidates.push_back("C:/Windows/Fonts/segoeui.ttf");
-        candidates.push_back("C:/Windows/Fonts/arial.ttf");
-#endif
-        for (const auto& path : candidates) if ((font = TTF_OpenFont(path.c_str(), 16))) break;
-        if (!font) std::fprintf(stderr, "SDL_ttf font not found; text falls back to simple block marks\n");
+        (void)root;
         glViewport(0, 0, 960, 540);
         glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, 320, 180, 0, -1000, 1000);
         glMatrixMode(GL_MODELVIEW); glLoadIdentity();
@@ -190,11 +187,23 @@ public:
     }
     ~LinuxDisplay() override {
         for (auto& item : textures) glDeleteTextures(1, &item.second);
-        if (font) TTF_CloseFont(font); TTF_Quit(); IMG_Quit();
+        IMG_Quit();
     }
+    void setLargeText(bool enabled) { largeText=enabled; }
+    bool isLargeText() const { return largeText; }
     void begin() { glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); glMatrixMode(GL_MODELVIEW); glLoadIdentity(); }
     void resize() { int w=0,h=0; SDL_GL_GetDrawableSize(window,&w,&h); glViewport(0,0,w,h); glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,320,180,0,-1000,1000);glMatrixMode(GL_MODELVIEW);glLoadIdentity(); }
     void present(const std::vector<doodle::platform::RenderCommand>&) override { SDL_GL_SwapWindow(window); }
+    bool capturePng(const fs::path& path) {
+        int w=0,h=0; SDL_GL_GetDrawableSize(window,&w,&h); if(w<320||h<180)return false;
+        std::vector<std::uint8_t> raw(std::size_t(w)*h*4); glPixelStorei(GL_PACK_ALIGNMENT,1); glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,raw.data());
+        SDL_Surface* image=SDL_CreateRGBSurfaceWithFormat(0,320,180,32,SDL_PIXELFORMAT_RGBA32); if(!image)return false;
+        if(SDL_MUSTLOCK(image))SDL_LockSurface(image);
+        auto* dst=static_cast<std::uint8_t*>(image->pixels);
+        for(int y=0;y<180;++y)for(int x=0;x<320;++x){int sx=x*w/320,sy=(179-y)*h/180;const auto* src=&raw[(std::size_t(sy)*w+sx)*4];auto* out=dst+std::size_t(y)*image->pitch+x*4;out[0]=src[0];out[1]=src[1];out[2]=src[2];out[3]=255;}
+        if(SDL_MUSTLOCK(image))SDL_UnlockSurface(image);
+        fs::create_directories(path.parent_path()); const bool ok=IMG_SavePNG(image,path.u8string().c_str())==0; SDL_FreeSurface(image);return ok;
+    }
     bool assetExists(const std::string& path) {
         doodle::platform::Bytes bytes; return resources.read(path, bytes);
     }
@@ -212,10 +221,7 @@ public:
         if(SDL_MUSTLOCK(pixels))SDL_UnlockSurface(pixels);SDL_FreeSurface(pixels);return true;
     }
     double measure(const std::string& text, double size) {
-        if (!font) return text.size() * size * .55;
-        TTF_SetFontSize(font, std::max(8, int(std::round(size))));
-        int width = 0, height = 0; TTF_SizeUTF8(font, text.c_str(), &width, &height);
-        return width;
+        return doodle::font::measure(text,size);
     }
     void draw(const doodle::platform::RenderCommand& c) {
         using Kind = doodle::platform::RenderCommand::Kind;
@@ -228,7 +234,8 @@ public:
     }
 private:
     SDL_Window* window; std::function<doodle::ProgramContext()> context; doodle::platform::Resources& resources;
-    TTF_Font* font = nullptr; std::unordered_map<std::string, GLuint> textures;
+    std::unordered_map<std::string, GLuint> textures;
+    bool largeText=false;
     static float r(std::uint32_t c) { return float((c >> 16) & 255) / 255; }
     static float g(std::uint32_t c) { return float((c >> 8) & 255) / 255; }
     static float b(std::uint32_t c) { return float(c & 255) / 255; }
@@ -253,18 +260,36 @@ private:
         glEnd(); glDisable(GL_TEXTURE_2D);
     }
     void drawText(const doodle::platform::RenderCommand& c) {
-        if (!font) return;
-        TTF_SetFontSize(font, std::max(8,int(std::round(c.textSize))));
-        SDL_Color col{Uint8((c.color>>16)&255),Uint8((c.color>>8)&255),Uint8(c.color&255),Uint8(std::clamp(c.alpha,0.0,1.0)*255)};
-        SDL_Surface* surface = TTF_RenderUTF8_Solid(font,c.textOrAsset.c_str(),col); if (!surface) return;
-        GLuint id=0; glGenTextures(1,&id); glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D,id);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-        if (!uploadSurface(surface)) { glDeleteTextures(1,&id); glDisable(GL_TEXTURE_2D); SDL_FreeSurface(surface); return; }
-        const double h = surface->h;
-        glColor4f(1,1,1,float(c.alpha)); glBegin(GL_QUADS);
-        glTexCoord2f(0,0); glVertex2d(c.x,c.y); glTexCoord2f(1,0); glVertex2d(c.x+surface->w,c.y);
-        glTexCoord2f(1,1); glVertex2d(c.x+surface->w,c.y+h); glTexCoord2f(0,1); glVertex2d(c.x,c.y+h); glEnd();
-        glDeleteTextures(1,&id); glDisable(GL_TEXTURE_2D); SDL_FreeSurface(surface);
+        const int scale=doodle::font::scaleFor(c.textSize), gap=doodle::font::gapFor(c.textSize);
+        const int glyphHeight=doodle::font::heightFor(c.textSize)+(largeText?2:0);
+        int pen=int(std::round(c.x)), top=int(std::round(c.y));
+        color(c.color,c.alpha); glBegin(GL_QUADS);
+        for(const auto cp:doodle::font::decode(c.textOrAsset)) {
+            const auto g=doodle::font::glyph(cp);
+            const int glyphWidth=doodle::font::widthFor(g,c.textSize);
+            for(int y=0;y<7;++y) for(int x=0;x<g.width;++x) if(g.rows[y]&(1u<<(4-(g.offsetX+x)))) {
+                const int y0=(y*glyphHeight)/7;
+                const int y1=((y+1)*glyphHeight)/7;
+                const int x0=scale==1?(x*glyphWidth)/g.width:x*scale;
+                const int x1=scale==1?((x+1)*glyphWidth)/g.width:(x+1)*scale;
+                const int px=pen+x0, py=top+y0;
+                glVertex2i(px,py); glVertex2i(pen+x1,py); glVertex2i(pen+x1,top+y1); glVertex2i(px,top+y1);
+            }
+            if(g.mark) {
+                const int ax=pen+std::max(0,(glyphWidth-3*scale)/2), ay=top-scale;
+                auto pixel=[&](int x,int y){const int px=ax+x*scale,py=ay+y*scale;glVertex2i(px,py);glVertex2i(px+scale,py);glVertex2i(px+scale,py+scale);glVertex2i(px,py+scale);};
+                if(g.mark==1) pixel(3,0);                         // grave
+                else if(g.mark==2) pixel(1,0);                    // acute
+                else if(g.mark==3) { pixel(1,0); pixel(3,0); }   // circumflex, pixel shape
+                else if(g.mark==4) { pixel(0,0); pixel(2,1); pixel(4,0); }
+                else if(g.mark==5) { pixel(1,0); pixel(4,0); }   // diaeresis
+                else if(g.mark==6) {                              // cedilla below c
+                    const int py=top+7*scale; glVertex2i(pen+2*scale,py); glVertex2i(pen+3*scale,py); glVertex2i(pen+3*scale,py+scale); glVertex2i(pen+2*scale,py+scale);
+                }
+            }
+            pen+=glyphWidth+gap;
+        }
+        glEnd();
     }
     static bool uploadSurface(SDL_Surface* surface) {
         try {
@@ -314,8 +339,8 @@ static int runConsoleHost(int argc, char** argv) {
         char* executableBase = SDL_GetBasePath();
         fs::path root = executableBase ? fs::u8path(executableBase) : fs::u8path(DOODLE_ROOT);
         if (executableBase) SDL_free(executableBase);
-        fs::path explicitCatalog; bool smoke = false, previewSettings = false, previewDooCraft = false, debug = false, testLaunch = false, testWallpaper = false; int previewWallpaper = -1, verifyWallpaper = -1; std::string startupGame;
-        for (int i=1;i<argc;++i) { std::string a=argv[i]; if (a=="--root" && i+1<argc) root=fs::u8path(argv[++i]); else if(a=="--catalog"&&i+1<argc) explicitCatalog=fs::u8path(argv[++i]); else if(a=="--smoke")smoke=true; else if(a=="--debug")debug=true; else if(a=="--launch"&&i+1<argc)startupGame=argv[++i]; else if(a=="--test-launch"&&i+1<argc){startupGame=argv[++i];testLaunch=true;} else if(a=="--test-wallpaper"&&i+1<argc){previewSettings=true;testWallpaper=true;previewWallpaper=std::clamp(std::stoi(argv[++i]),0,4);} else if(a=="--verify-wallpaper"&&i+1<argc)verifyWallpaper=std::clamp(std::stoi(argv[++i]),0,4); else if(a=="--preview-settings")previewSettings=true; else if(a=="--preview-wallpaper"&&i+1<argc){previewSettings=true;previewWallpaper=std::clamp(std::stoi(argv[++i]),0,4);} else if(a=="--preview-doocraft")previewDooCraft=true; else if(a=="--help") { std::cout<<"doodle [--root PATH] [--catalog PATH] [--launch ID] [--debug] [--smoke] [--test-launch ID] [--test-wallpaper N] [--verify-wallpaper N]\nKeyboard: arrows, Z/X/A/S, Enter, Backspace, Esc=HOME, F3=memória.\nGamepads: up to two SDL-compatible controllers (D-pad, A/B/X/Y, Start/Back/Guide).\n"; return 0; } else throw std::invalid_argument("unknown argument: "+a); }
+        fs::path explicitCatalog,capturePath; bool smoke = false, previewSettings = false, previewHome=false, previewDooCraft = false, previewDetails = false, previewStoreHome = false, previewControls=false, previewClock=false, previewDialog=false, debug = false, testLaunch = false, testWallpaper = false; int previewWallpaper = -1, previewHomeIndex=1, previewBootPhase=-1, verifyWallpaper = -1,captureFrames=0; std::string startupGame;
+        for (int i=1;i<argc;++i) { std::string a=argv[i]; if (a=="--root" && i+1<argc) root=fs::u8path(argv[++i]); else if(a=="--catalog"&&i+1<argc) explicitCatalog=fs::u8path(argv[++i]); else if(a=="--capture-framebuffer"&&i+1<argc)capturePath=fs::u8path(argv[++i]); else if(a=="--capture-frames"&&i+1<argc)captureFrames=std::max(1,std::stoi(argv[++i])); else if(a=="--smoke")smoke=true; else if(a=="--debug")debug=true; else if(a=="--launch"&&i+1<argc)startupGame=argv[++i]; else if(a=="--test-launch"&&i+1<argc){startupGame=argv[++i];testLaunch=true;} else if(a=="--test-wallpaper"&&i+1<argc){previewSettings=true;testWallpaper=true;previewWallpaper=std::clamp(std::stoi(argv[++i]),0,4);} else if(a=="--verify-wallpaper"&&i+1<argc)verifyWallpaper=std::clamp(std::stoi(argv[++i]),0,4); else if(a=="--preview-settings")previewSettings=true; else if(a=="--preview-wallpaper"&&i+1<argc){previewSettings=true;previewWallpaper=std::clamp(std::stoi(argv[++i]),0,4);} else if(a=="--preview-home-index"&&i+1<argc){previewHome=true;previewHomeIndex=std::max(0,std::stoi(argv[++i]));} else if(a=="--preview-boot-phase"&&i+1<argc)previewBootPhase=std::clamp(std::stoi(argv[++i]),0,2); else if(a=="--preview-doocraft")previewDooCraft=true; else if(a=="--preview-details")previewDetails=true; else if(a=="--preview-store-home")previewStoreHome=true; else if(a=="--preview-controls")previewControls=true; else if(a=="--preview-clock")previewClock=true; else if(a=="--preview-dialog")previewDialog=true; else if(a=="--help") { std::cout<<"doodle [--root PATH] [--catalog PATH] [--launch ID] [--debug] [--smoke] [--test-launch ID] [--test-wallpaper N] [--verify-wallpaper N] [--capture-framebuffer PNG --capture-frames N] [--preview-home-index N|--preview-boot-phase 0..2|--preview-details|--preview-store-home|--preview-settings|--preview-controls|--preview-clock|--preview-dialog]\nKeyboard: arrows, Z/X/A/S, Enter, Backspace, Esc=HOME, F3=memória.\nGamepads: up to two SDL-compatible controllers (D-pad, A/B/X/Y, Start/Back/Guide).\n"; return 0; } else throw std::invalid_argument("unknown argument: "+a); }
         root = fs::absolute(root).lexically_normal();
         if (!explicitCatalog.empty() && explicitCatalog.is_relative()) explicitCatalog = root / explicitCatalog;
         SDL_SetMainReady();
@@ -379,6 +404,11 @@ static int runConsoleHost(int argc, char** argv) {
             const int index=static_cast<int>(std::get<double>(a[0]));if(index<0||index>=NBUTTONS)throw std::runtime_error("botão inválido");
             static const SDL_Keycode keys[NBUTTONS]={SDLK_UP,SDLK_DOWN,SDLK_LEFT,SDLK_RIGHT,SDLK_z,SDLK_x,SDLK_a,SDLK_s,SDLK_q,SDLK_w,SDLK_RETURN,SDLK_BACKSPACE,SDLK_ESCAPE};
             return Value(std::string(SDL_GetKeyName(keys[index])));
+        });
+        vm.addNative("system_text_large",[&](Instance&,std::vector<Value>&a){
+            if(a.empty())return Value(display.isLargeText());
+            if(!std::holds_alternative<bool>(a[0]))throw std::runtime_error("system_text_large espera um booleano");
+            display.setLargeText(std::get<bool>(a[0]));return Value(display.isLargeText());
         });
         vm.addNative("pad_connected",[&](Instance&,std::vector<Value>&a){unsigned player=0;if(!a.empty()){const auto*p=std::get_if<double>(&a[0]);if(!p||*p<1||*p>2)return Value(false);player=static_cast<unsigned>(*p-1);}return Value(input.connected(player));});
         doodle::platform::registerRenderBindings(vm,[&](const std::string& p){return display.assetExists(p);},[&](const doodle::platform::RenderCommand& c){display.draw(c);},[&](const std::string& s,double z){return display.measure(s,z);});
@@ -445,6 +475,8 @@ static int runConsoleHost(int argc, char** argv) {
         });
         vm.addNative("store_icon",[&](Instance&,std::vector<Value>&a){return Value(a.empty()?std::string():store.iconPath(toString(a[0])));});
         vm.addNative("store_size",[&](Instance&,std::vector<Value>&a){auto p=!a.empty()?packageFor(toString(a[0])):std::nullopt;return Value(double(p?p->size:0));});
+        vm.addNative("store_storage_used",[&](Instance&,std::vector<Value>&){return Value(double(installedGameBytes));});
+        vm.addNative("store_storage_free",[&](Instance&,std::vector<Value>&){const auto q=doodle::catalog::kInstalledGamesQuotaBytes;return Value(double(installedGameBytes>=q?0:q-installedGameBytes));});
         vm.addNative("game_size",[&](Instance&,std::vector<Value>&a){
             if(a.empty())return Value(0.0);const auto id=toString(a[0]);if(!doodle::ProgramContext::validProgramId(id))return Value(0.0);
             const auto folder=root/"games"/id;if(!fs::is_directory(folder))return Value(0.0);
@@ -479,7 +511,11 @@ static int runConsoleHost(int argc, char** argv) {
         std::vector<std::shared_ptr<Instance>> scene; vm.scene=&scene;
         auto boot=[&]{simulationScale=1;scene.clear();auto o=vm.instantiate(findRoot(firmware,"Firmware"));scene.push_back(o);vm.call(*o,"create");}; boot();
         bool launchingGame=false;
-        auto transitionLaunch=[&](const std::string&id){ launchingGame=true;simulationScale=1;auto& defs=compiled.at(id);scene.clear();auto o=vm.instantiate(findRoot(defs,rootNames.at(id)));scene.push_back(o);vm.call(*o,"create");launchingGame=false;};
+        auto transitionLaunch=[&](const std::string&id){
+            if(doodle::catalog::installedBytesAll(root/"games")>doodle::catalog::kInstalledGamesQuotaBytes)
+                throw std::runtime_error("execução bloqueada: jogos instalados excedem a cota de 2048 MiB");
+            launchingGame=true;simulationScale=1;auto& defs=compiled.at(id);scene.clear();auto o=vm.instantiate(findRoot(defs,rootNames.at(id)));scene.push_back(o);vm.call(*o,"create");launchingGame=false;
+        };
         auto transitionHome=[&]{boot();};
         if (!startupGame.empty()) {
             if (!compiled.count(startupGame)) throw std::runtime_error("projeto não instalado para execução: " + startupGame);
@@ -510,20 +546,20 @@ static int runConsoleHost(int argc, char** argv) {
         auto tap=[&](SDL_Keycode key){injected.push_back(key);};
         int stage=0, stageFrames=0,dooCraftGameplayFrames=0,previewStage=0,previewFrames=0,previewChanges=0,previewGameplayFrames=0; bool sawQuadrado=false,sawDooCraft=false,sawDooCraftGameplay=false,saw3d=false,sawStore=false,sawInstalledLaunch=false,quadradoActionSent=false; std::size_t threeDCalls=0,terrainCalls=0;
         bool memoryOverlay = false;
-        int launchTestFrames = 0; bool launchTestReturned = false; bool wallpaperTestSaved = false;
+        int launchTestFrames = 0, captureCount=0; bool launchTestReturned = false; bool wallpaperTestSaved = false, captured=false;
         while(!input.quit) {
             input.poll(); if(input.debugOverlayPressed) memoryOverlay = !memoryOverlay; time.nextFrame(); display.resize(); display.begin(); renderer3d.beginFrame(time.monotonicSeconds());
             synchronizeInstalled();
-            if((smoke||previewSettings||previewDooCraft||testLaunch) && !injected.empty()) {
+            if((smoke||previewSettings||previewDooCraft||previewDetails||previewStoreHome||testLaunch) && !injected.empty()) {
                 SDL_Event e{};
                 if(!releasing){activeKey=injected.front();e.type=SDL_KEYDOWN;e.key.repeat=0;e.key.keysym.sym=activeKey;SDL_PushEvent(&e);releasing=true;}
                 else {e.type=SDL_KEYUP;e.key.keysym.sym=activeKey;SDL_PushEvent(&e);injected.pop_front();releasing=false;}
             }
             doodle::RuntimeLifecycle::FrameHooks h;
-            h.empty=[&]{return scene.empty();}; h.alarms=[&]{tickAlarms(vm,scene);}; h.update=[&]{const auto frameSceneSize=scene.size();for(std::size_t n=0;n<frameSceneSize;++n)if(scene[n]->alive)vm.call(*scene[n],"step");}; h.physics=[&]{physicsStep(vm,scene,time.frameDeltaSeconds()*simulationScale);}; h.draw=[&]{for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
+            h.empty=[&]{return scene.empty();}; h.alarms=[&]{tickAlarms(vm,scene);}; h.update=[&]{const auto frameSceneSize=scene.size();for(std::size_t n=0;n<frameSceneSize;++n)if(scene[n]->alive)vm.call(*scene[n],"step");}; h.physics=[&]{physicsStep(vm,scene,time.frameDeltaSeconds()*simulationScale);}; h.draw=[&]{if(previewBootPhase>=0&&!scene.empty()&&scene.front()->def->name=="Firmware"){static constexpr double phases[]={0.31,0.62,1.08};if(auto* t=scene.front()->field("t"))*t=Value(phases[previewBootPhase]);}for(auto&i:scene)if(i->alive)vm.call(*i,"draw");};
             h.destroyDead=[&]{for(auto&i:scene)if(!i->alive)vm.call(*i,"destroy");}; h.rootAlive=[&]{return !scene.empty()&&scene.front()->alive;};
             h.removeDead=[&]{scene.erase(std::remove_if(scene.begin(),scene.end(),[](auto&i){return !i->alive;}),scene.end());};
-            h.enforceBudget=[&]{doodle::vm_memory::enforceGameBudget(scene);};
+            h.enforceBudget=[&]{const auto measured=doodle::vm_memory::estimateGameRuntime(scene);gameStateBytes=lifecycle.session().current().isGame()?measured.total():0;gameStatePeakBytes=std::max(gameStatePeakBytes,gameStateBytes);if(measured.exceeds())throw doodle::vm_memory::BudgetExceeded(measured.total(),doodle::vm_memory::kDefaultGameBudgetBytes);};
             try { lifecycle.runFrame(h,simulationScale>0); }
             catch(const std::exception& error) { if(!recoverGameError(error))throw; }
             audioTracker->update();
@@ -531,6 +567,7 @@ static int runConsoleHost(int argc, char** argv) {
             renderer3d.endFrame(); threeDCalls=std::max(threeDCalls,renderer3d.drawCalls());terrainCalls=std::max(terrainCalls,renderer3d.terrainDrawCalls());
             try { lifecycle.drainTransitions({transitionLaunch,transitionHome}); }
             catch(const std::exception& error) { if(!recoverGameError(error))throw; }
+            if(time.monotonicSeconds()-installedGameBytesSample>=1.0||installedGameBytesSample<0){installedGameBytesSample=time.monotonicSeconds();try{installedGameBytes=doodle::catalog::installedBytesAll(root/"games");installedGameBytesValid=true;}catch(...){installedGameBytesValid=false;}}
             if(lifecycle.session().current().isFirmware()&&!gameError.empty()) {
                 if(time.monotonicSeconds()>gameErrorUntil)gameError.clear();
                 else {
@@ -539,29 +576,61 @@ static int runConsoleHost(int argc, char** argv) {
                 }
             }
             if (memoryOverlay && !lifecycle.session().current().isFirmware()) {
-                const auto estimate = doodle::vm_memory::estimateGameRuntime(scene);
-                const auto used = estimate.total();
-                const auto percent = (used * 100u) / doodle::vm_memory::kDefaultGameBudgetBytes;
-                doodle::platform::RenderCommand panel; panel.kind=doodle::platform::RenderCommand::Kind::Rectangle; panel.x=4; panel.y=4; panel.width=312; panel.height=13; panel.color=0x08090A; panel.alpha=0.9; display.draw(panel);
-                doodle::platform::RenderCommand text; text.kind=doodle::platform::RenderCommand::Kind::Text; text.x=7; text.y=6; text.textSize=7; text.color=percent>=90?0xFFC400:0xFFFFFF;
-                text.textOrAsset="VM aprox. "+std::to_string(used)+" / 16777216 B ("+std::to_string(percent)+"%)"; display.draw(text);
+                const auto usedMiB=gameStateBytes/1048576.0, peakMiB=gameStatePeakBytes/1048576.0;
+                const auto quota=doodle::catalog::kInstalledGamesQuotaBytes;
+                const auto freeMiB=(installedGameBytes>=quota?0:quota-installedGameBytes)/1048576.0;
+                doodle::platform::RenderCommand panel; panel.kind=doodle::platform::RenderCommand::Kind::Rectangle; panel.x=4; panel.y=4; panel.width=312; panel.height=25; panel.color=0xFFF4D7; panel.alpha=0.96; display.draw(panel);
+                doodle::platform::RenderCommand text; text.kind=doodle::platform::RenderCommand::Kind::Text; text.x=7; text.y=6; text.textSize=7; text.color=usedMiB>=32.0?0x885000:0x67450E;
+                text.textOrAsset="RAM Doo aprox. "+std::to_string(usedMiB)+" / 32 MiB; pico "+std::to_string(peakMiB); display.draw(text);
+                text.y=16;text.color=installedGameBytesValid?0x67450E:0xAA0000;
+                text.textOrAsset=installedGameBytesValid?"Jogos "+std::to_string(installedGameBytes/1048576.0)+" MiB usados; "+std::to_string(freeMiB)+" livres":"Armazenamento indisponível";display.draw(text);
             }
-            if(previewSettings) {
+            if((previewSettings||previewHome||previewDetails||previewStoreHome||previewControls||previewClock||previewDialog) && previewStage==0) {
                 ++previewFrames;
-                const bool settingsVisible=std::any_of(scene.begin(),scene.end(),[](const auto& instance){return instance->alive&&instance->def->name=="Config";});
-                if(previewStage==0&&lifecycle.session().current().isFirmware()&&previewFrames>220){tap(SDLK_LEFT);previewStage=1;previewFrames=0;}
-                else if(previewStage==1&&previewFrames>35){tap(SDLK_z);previewStage=2;previewFrames=0;}
-                else if(previewStage==2&&settingsVisible&&previewFrames>80){if(previewWallpaper<0)previewStage=8;else{tap(SDLK_DOWN);previewStage=3;previewFrames=0;}}
-                else if(previewStage==3&&previewFrames>18){tap(SDLK_DOWN);previewStage=4;previewFrames=0;}
-                else if(previewStage==4&&previewFrames>18){if(previewWallpaper==0)previewStage=8;else{tap(SDLK_z);previewStage=5;previewFrames=0;previewChanges=1;}}
-                else if(previewStage==5&&previewFrames>24&&previewChanges<previewWallpaper){tap(SDLK_z);++previewChanges;previewFrames=0;}
-                else if(previewStage==5&&previewFrames>24)previewStage=8;
+                if(lifecycle.session().current().isFirmware()&&previewFrames>150) {
+                    auto menuIt=std::find_if(scene.begin(),scene.end(),[](const auto& instance){return instance->alive&&instance->def->name=="Xmb";});
+                    if(menuIt!=scene.end()) {
+                        auto menuInstance=*menuIt;
+                        auto setRef=[&](const std::shared_ptr<Instance>& child,const char* field,const std::shared_ptr<Instance>& parent){if(auto* value=child->field(field))*value=Ref{parent};};
+                        if(previewHome) {
+                            const double index=double(std::clamp(previewHomeIndex,0,static_cast<int>(ids.size()+1)));
+                            if(auto* selected=menuInstance->field("sel"))*selected=Value(index);
+                            // Preview captures represent the settled selection, rather than an
+                            // arbitrary point in the firmware's normal slide animation.
+                            if(auto* visual=menuInstance->field("visual"))*visual=Value(index);
+                            std::cout<<"preview selected home item "<<previewHomeIndex<<"\n";
+                        } else if((previewDetails||previewDialog)&&!ids.empty()) {
+                            auto details=vm.instantiate(findRoot(firmware,"Jogo"));scene.push_back(details);setRef(details,"xmb",menuInstance);vm.call(*details,"create");vm.call(*details,"abrir",{Value(ids.front())});
+                            if(previewDialog)vm.call(*details,"pedir",{Value(std::string("jogo"))});
+                            std::cout<<"preview opened game details: "<<ids.front()<<"\n";
+                        } else if(previewStoreHome) {
+                            auto shop=vm.instantiate(findRoot(firmware,"Loja"));scene.push_back(shop);setRef(shop,"xmb",menuInstance);vm.call(*shop,"create");vm.call(*shop,"abrir");
+                            std::cout<<"preview opened store carousel\n";
+                        } else if(previewSettings||previewControls||previewClock||testWallpaper) {
+                            auto settings=vm.instantiate(findRoot(firmware,"Config"));scene.push_back(settings);setRef(settings,"xmb",menuInstance);vm.call(*settings,"create");vm.call(*settings,"abrir");
+                            if(previewControls) {
+                                auto controls=vm.instantiate(findRoot(firmware,"Controles"));scene.push_back(controls);setRef(controls,"xmb",menuInstance);setRef(controls,"config",settings);vm.call(*controls,"abrir");
+                            } else if(previewClock) {
+                                auto clock=vm.instantiate(findRoot(firmware,"Relogio"));scene.push_back(clock);setRef(clock,"xmb",menuInstance);setRef(clock,"config",settings);vm.call(*clock,"create");vm.call(*clock,"abrir");
+                            } else if(testWallpaper) {
+                                if(auto* field=settings->field("op"))*field=Value(2.0);
+                                auto* current=menuInstance->field("papel");
+                                int index=current&&std::holds_alternative<double>(*current)?static_cast<int>(std::get<double>(*current)):0;
+                                int steps=(previewWallpaper-index+5)%5;if(steps==0)steps=5;
+                                for(int n=0;n<steps;++n)vm.call(*settings,"aplicar");
+                                verifySavedWallpaper(previewWallpaper);wallpaperTestSaved=true;
+                                std::cout<<"ok wallpaper-carousel index="<<previewWallpaper<<" persisted=firmware:sistema\n";
+                            } else if(previewWallpaper>=0) {
+                                if(auto* field=settings->field("op"))*field=Value(2.0);
+                                if(auto* field=menuInstance->field("papel"))*field=Value(double(previewWallpaper));
+                                std::cout<<"preview wallpaper option index="<<previewWallpaper<<" (not saved)\n";
+                            }
+                        }
+                    }
+                    previewStage=1;previewFrames=0;
+                }
             }
-            if(testWallpaper && previewStage==8 && previewFrames>26) {
-                verifySavedWallpaper(previewWallpaper);
-                wallpaperTestSaved=true;
-                break;
-            }
+            if(testWallpaper&&wallpaperTestSaved)break;
             if(previewDooCraft) {
                 ++previewFrames;
                 const auto activeId=lifecycle.session().current().id();
@@ -587,21 +656,29 @@ static int runConsoleHost(int argc, char** argv) {
                 if(activeId=="quadrado-demo") sawInstalledLaunch=true;
                 if(lojaOnScreen) sawStore=true;
                 ++stageFrames;
-                if(stage==0 && stageFrames>240){tap(SDLK_z);stage=1;stageFrames=0;}
-                else if(stage==1 && activeId=="quadrado" && !quadradoActionSent && stageFrames>5){tap(SDLK_z);quadradoActionSent=true;}
-                else if(stage==1 && activeId=="quadrado" && stageFrames>55){tap(SDLK_ESCAPE);stage=2;stageFrames=0;}
-                else if(stage==2 && lifecycle.session().current().isFirmware() && stageFrames>240){tap(SDLK_DOWN);tap(SDLK_z);stage=3;stageFrames=0;}
-                else if(stage==3 && activeId=="doo-craft" && stageFrames>800){tap(SDLK_ESCAPE);stage=4;stageFrames=0;}
-                else if(stage==4 && lifecycle.session().current().isFirmware() && stageFrames>240){tap(SDLK_DOWN);tap(SDLK_z);stage=5;stageFrames=0;}
-                else if(stage==5 && activeId=="test-3d" && stageFrames>90){tap(SDLK_ESCAPE);stage=6;stageFrames=0;}
-                else if(stage==6 && lifecycle.session().current().isFirmware() && stageFrames>240){tap(SDLK_RIGHT);tap(SDLK_z);stage=7;stageFrames=0;}
-                else if(stage==7 && lojaOnScreen && stageFrames>60){tap(SDLK_z);stage=8;stageFrames=0;}
-                else if(stage==8 && fs::is_regular_file(root/"games"/"quadrado-demo"/".loja") && stageFrames>20){tap(SDLK_z);stage=9;stageFrames=0;}
-                else if(stage==9 && activeId=="quadrado-demo" && stageFrames>55){tap(SDLK_ESCAPE);stage=10;stageFrames=0;}
-                else if(stage==10 && lifecycle.session().current().isFirmware() && stageFrames>10){sawStore=true;break;}
-                if(stage>=1 && stage<10 && stageFrames>1800)throw std::runtime_error("timed out in SDL smoke stage "+std::to_string(stage));
+                if(stage==0 && lifecycle.session().current().isFirmware() && stageFrames>160){tap(SDLK_RIGHT);stage=1;stageFrames=0;}
+                else if(stage==1 && lifecycle.session().current().isFirmware() && stageFrames>24){tap(SDLK_z);stage=2;stageFrames=0;}
+                else if(stage==2 && activeId=="quadrado" && !quadradoActionSent && stageFrames>5){tap(SDLK_z);quadradoActionSent=true;}
+                else if(stage==2 && activeId=="quadrado" && stageFrames>55){tap(SDLK_ESCAPE);stage=3;stageFrames=0;}
+                else if(stage==3 && lifecycle.session().current().isFirmware() && stageFrames>40){tap(SDLK_LEFT);stage=4;stageFrames=0;}
+                else if(stage==4 && lifecycle.session().current().isFirmware() && stageFrames>24){tap(SDLK_z);stage=5;stageFrames=0;}
+                else if(stage==5 && activeId=="doo-craft" && stageFrames>800){tap(SDLK_ESCAPE);stage=6;stageFrames=0;}
+                else if(stage==6 && lifecycle.session().current().isFirmware() && stageFrames>60){tap(SDLK_RIGHT);tap(SDLK_RIGHT);stage=7;stageFrames=0;}
+                else if(stage==7 && lifecycle.session().current().isFirmware() && stageFrames>24){tap(SDLK_z);stage=8;stageFrames=0;}
+                else if(stage==8 && activeId=="test-3d" && stageFrames>90){tap(SDLK_ESCAPE);stage=9;stageFrames=0;}
+                else if(stage==9 && lifecycle.session().current().isFirmware() && stageFrames>60){tap(SDLK_RIGHT);stage=10;stageFrames=0;}
+                else if(stage==10 && lojaOnScreen && stageFrames>60 && stageFrames%120==0){tap(SDLK_z);}
+                else if(stage==10 && fs::is_regular_file(root/"games"/"quadrado-demo"/".loja") && stageFrames>30){tap(SDLK_x);stage=12;stageFrames=0;}
+                else if(stage==12 && lifecycle.session().current().isFirmware() && stageFrames>40){tap(SDLK_LEFT);stage=13;stageFrames=0;}
+                else if(stage==13 && lifecycle.session().current().isFirmware() && stageFrames>24){tap(SDLK_z);stage=14;stageFrames=0;}
+                else if(stage==14 && activeId=="quadrado-demo" && stageFrames>55){tap(SDLK_ESCAPE);stage=15;stageFrames=0;}
+                else if(stage==15 && lifecycle.session().current().isFirmware() && stageFrames>10){sawStore=true;break;}
+                if(stage>=1 && stage<15 && stageFrames>1800)throw std::runtime_error("timed out in SDL smoke stage "+std::to_string(stage));
             }
+            const bool previewPending=(previewSettings||previewHome||previewDetails||previewStoreHome||previewControls||previewClock||previewDialog)&&previewStage==0;
+            if(!capturePath.empty()&&!previewPending&&++captureCount>=std::max(1,captureFrames)){captured=display.capturePng(capturePath);if(!captured)throw std::runtime_error("framebuffer PNG capture failed");}
             display.present({});
+            if(captured)break;
             if(smoke) SDL_Delay(16);
         }
         if(testLaunch) {
@@ -612,6 +689,7 @@ static int runConsoleHost(int argc, char** argv) {
             if(!wallpaperTestSaved) throw std::runtime_error("wallpaper selection did not finish");
             std::cout << "ok wallpaper-set index=" << previewWallpaper << " saved=firmware:sistema\n";
         }
+        if(!capturePath.empty())std::cout<<"ok framebuffer "<<capturePath.u8string()<<" 320x180 PNG\n";
         if(smoke) {
             std::string quadradoSave, craftSave, firmwareSave;
             doodle::platform::FileSaves reloaded(savePath);

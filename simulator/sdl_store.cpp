@@ -124,6 +124,8 @@ bool SdlStore::install(const std::string& id) {
         package = *it;
     }
     return start([this, package = std::move(package)] {
+        if (!catalog::canInstallWithinQuota(gamesRoot_, package))
+            throw std::runtime_error("sem espaço na cota de 2048 MiB para jogos; remova um jogo instalado antes de instalar outro");
         const fs::path packageRoot = cacheRoot_ / package.id;
         std::error_code ec;
         fs::remove_all(packageRoot, ec); ec.clear();

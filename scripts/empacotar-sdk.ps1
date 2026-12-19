@@ -22,7 +22,7 @@ if (Test-Path -LiteralPath $saida) { Remove-Item -LiteralPath $saida -Recurse -F
 New-Item -ItemType Directory -Path $saida -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $BuildDir 'doodle.exe') -Destination $saida
 Copy-Item -LiteralPath (Join-Path $BuildDir 'doo-tool.exe') -Destination $saida
-Get-ChildItem -LiteralPath $BuildDir -Filter '*.dll' -File | Where-Object { $_.Name -notmatch '^(api-ms-win-|ext-ms-win-)' } | Copy-Item -Destination $saida -Force
+Get-ChildItem -LiteralPath $BuildDir -Filter '*.dll' -File | Where-Object { $_.Name -notmatch '^(api-ms-win-|ext-ms-win-|SDL2_ttf\.dll$)' } | Copy-Item -Destination $saida -Force
 
 # Copy the transitive non-Windows DLL closure for portable MinGW builds. The
 # packager runs in the developer's build environment; the delivered kit does

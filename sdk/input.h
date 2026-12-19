@@ -19,7 +19,7 @@ inline constexpr Button BTN_ACTION_3 = BTN_X;
 inline constexpr Button BTN_ACTION_4 = BTN_Y;
 
 inline constexpr std::array<const char*, NBUTTONS> buttonNames = {
-    "Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Start", "Select", "Home"
+    "Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L2", "R2", "Start", "Select", "Home"
 };
 
 class DigitalInputState {

@@ -1,134 +1,54 @@
 object Xmb
 
-// Menu do sistema no estilo XMB (PS3/PSP): categorias na horizontal (esquerda/direita),
-// itens da categoria na vertical (cima/baixo). A abre, B volta, Y abre a tela do jogo escolhido.
-
-var cats = ["Configurações", "Jogos", "Loja"]
-var icones = ["firmware/icones/config.png", "firmware/icones/jogos.png", "firmware/icones/loja.png"]
-var cat = 1          // categoria atual (começa em Jogos)
-var sel = [0, 0, 0]  // item escolhido em cada categoria
-var cx = 1           // posições animadas, que correm atrás de cat e de sel[cat]
-var sy = 0
-var col = 74         // coluna das categorias e dos itens
-var row = 44         // linha dos ícones das categorias
-var t = 0
-var fade = 0         // entrada suave depois do boot
-
-var jogos = []       // pastas em games/
+// Home de carrossel: cada jogo ocupa o mesmo lugar; Loja e Configurações vêm no fim.
+var jogos = []
 var titulos = []
-
-var volume = 80      // configurações, salvas em saves/sistema.sav
-var tema = 5
-var temaNomes = ["Azul", "Verde", "Roxo", "Laranja", "Grafite", "Doodle amarelo"]
-var temaCores = [0x2A5BD7, 0x2E9A5A, 0x7A3FC0, 0xD0702A, 0x5A6070, 0xFFC400]
+var sel = 0
+var visual = 0
+var tempo = 0
+var volume = 80
+var tema = 0
 var papel = 0
-var papelNomes = ["Onda Doodle", "Grade", "Noite", "Horizonte", "Aurora"]
-
-var raiz             // o objeto do boot (main.doo), que sabe desligar o console
-var loja             // o aplicativo da loja (Loja.doo), criado na primeira vez que abre
-var config           // o aplicativo de configurações (Config.doo)
-var telaJogo         // a tela de detalhes do jogo (Jogo.doo)
-
-var confirmando = false   // pergunta do desligar na tela
-var desligando = 0        // fade para o preto antes de fechar
-var baixava = false       // tinha download da loja rolando no quadro anterior
+var temaNomes = ["Mel", "Dourado", "Âmbar", "Trigo", "Ocre"]
+var temaCores = [0x9A5C00, 0xA56800, 0x885000, 0xB07A12, 0x765000]
+var papelNomes = ["Creme", "Baunilha", "Trigo", "Mel claro", "Palha"]
+var papelCores = [0xFFF1C7, 0xFFF4D7, 0xF9EBC1, 0xF8E3A7, 0xF7E9CA]
+var raiz
+var loja
+var config
+var telaJogo
+var baixava = false
 
 function create() {
     listarJogos()
     volume = save_get("volume", 80)
-    tema = max(0, min(array_length(temaNomes) - 1, save_get("tema", 5)))
+    tema = max(0, min(array_length(temaNomes) - 1, save_get("tema", 0)))
     papel = max(0, min(array_length(papelNomes) - 1, save_get("papel", 0)))
     system_volume(volume / 100)
+    system_text_large(save_get("textoMaior", false))
     if (save_get("clockConfigured", false)) {
         system_clock_config(save_get("clockOffset", system_clock_offset()), save_get("clockManual", false), save_get("clockManualValue", ""))
     }
-    // "sim" liga a tela cheia no boot; "não" não força nada, para não brigar com o --console
     if (save_get("telaCheia", false)) { system_fullscreen(true) }
 }
 
-// ---------- entrada ----------
-
-function step() {
-    var dt = delta_time
-    t += dt
-    if (desligando > 0) {   // já apagando: ninguém mais mexe
-        desligando = min(1, desligando + dt * 2.5)
-        if (desligando == 1 && raiz) { raiz.desligar() }
-        return
-    }
-    if (aplicativoAberto()) { return }   // loja ou configurações no ar: o menu sai de cena
-    if (store_busy()) { baixava = true }
-    if (baixava && !store_busy()) {   // download acabou com o menu na tela: a lista de jogos mudou
-        baixava = false
-        listarJogos()
-    }
-    if (confirmando) {
-        if (button_check_pressed(btn_a)) {
-            desligando = 0.001
-            audio_play_tone(392, 220)
-        }
-        if (button_check_pressed(btn_b)) {
-            confirmando = false
-            audio_play_tone(330, 60)
-        }
-        return
-    }
-    fade = min(1, fade + dt * 1.6)
-    if (fade == 1) {   // sem entrada durante a transição do boot
-        navegar()
-    }
-    var k = min(1, dt * 12)
-    cx += (cat - cx) * k
-    sy += (sel[cat] - sy) * k
-}
-
 function listarJogos() {
-    var antes = ""                           // voltar de uma tela não pode mudar o jogo escolhido
-    if (sel[1] < array_length(jogos)) { antes = jogos[sel[1]] }
+    var antes = ""
+    if (sel < array_length(jogos)) { antes = jogos[sel] }
     jogos = game_list()
     titulos = []
-    for (var i = 0; i < array_length(jogos); i += 1) {
-        array_push(titulos, game_title(jogos[i]))
-    }
-    if (antes == "") { antes = save_get("ultimo", "") }   // primeira lista: começa no último jogo aberto
-    for (var i = 0; i < array_length(jogos); i += 1) {
-        if (jogos[i] == antes) { sel[1] = i }
-    }
-    sel[1] = max(0, min(sel[1], max(0, array_length(jogos) - 1)))
+    for (var i = 0; i < array_length(jogos); i += 1) { array_push(titulos, game_title(jogos[i])) }
+    if (antes == "") { antes = save_get("ultimo", "") }
+    for (var i = 0; i < array_length(jogos); i += 1) { if (jogos[i] == antes) { sel = i } }
+    sel = clamp(sel, 0, quantidade() - 1)
+    visual = sel
 }
 
-function voltar() {   // a loja fechou: o menu volta, com a lista de jogos atualizada
+function quantidade() { return array_length(jogos) + 2 }
+
+function voltar() {
     listarJogos()
-    audio_play_tone(520, 50)
-}
-
-function navegar() {
-    var c = cat
-    if (button_check_pressed(btn_right) && cat < 2) { cat += 1 }
-    if (button_check_pressed(btn_left) && cat > 0) { cat -= 1 }
-    if (cat != c) {
-        sy = sel[cat]
-        tique()
-    }
-    if (button_check_pressed(btn_down) && sel[cat] < contar(cat) - 1) {
-        sel[cat] += 1
-        tique()
-    }
-    if (button_check_pressed(btn_up) && sel[cat] > 0) {
-        sel[cat] -= 1
-        tique()
-    }
-    if (button_check_pressed(btn_a)) {
-        abrir(cat, sel[cat])
-    }
-    if (button_check_pressed(btn_y) && cat == 1 && array_length(jogos) > 0) {
-        if (!telaJogo) {
-            telaJogo = instance_create(Jogo)
-            telaJogo.xmb = self
-        }
-        telaJogo.abrir(jogos[sel[1]])
-        audio_play_tone(880, 60)
-    }
+    audio_play_tone(520, 45)
 }
 
 function aplicativoAberto() {
@@ -138,386 +58,118 @@ function aplicativoAberto() {
     return false
 }
 
-function abrir(c, i) {
-    if (c == 0 && i == 1) {
-        confirmando = true
-        audio_play_tone(880, 60)
-    } else if (c == 0) {
-        if (!config) {
-            config = instance_create(Config)
-            config.xmb = self
-        }
-        config.abrir()
-        audio_play_tone(880, 60)
-    } else if (c == 1) {
-        if (array_length(jogos) > 0) {
-            iniciar(jogos[i])
-        } else {
-            abrirLoja()   // sem jogo nenhum, o A leva para onde tem jogo
-        }
-    } else {
-        abrirLoja()
-    }
+function step() {
+    var dt = delta_time
+    tempo += dt
+    if (aplicativoAberto()) { return }
+    if (store_busy()) { baixava = true }
+    if (baixava && !store_busy()) { baixava = false; listarJogos() }
+    if (button_check_pressed(btn_left) && sel > 0) { sel -= 1; audio_play_tone(520, 25) }
+    if (button_check_pressed(btn_right) && sel < quantidade() - 1) { sel += 1; audio_play_tone(520, 25) }
+    if (button_check_pressed(btn_y) && sel < array_length(jogos) && array_length(jogos) > 0) { abrirFicha(jogos[sel]) }
+    if (button_check_pressed(btn_a)) { abrirSelecionado() }
+    var k = min(1, dt * 9)
+    visual += (sel - visual) * k
+    if (abs(sel - visual) < 0.01) { visual = sel }
+}
+
+function abrirSelecionado() {
+    if (sel < array_length(jogos)) { iniciar(jogos[sel]); return }
+    if (sel == array_length(jogos)) { abrirLoja(); return }
+    abrirConfig()
+}
+
+function abrirFicha(id) {
+    if (!telaJogo) { telaJogo = instance_create(Jogo); telaJogo.xmb = self }
+    telaJogo.abrir(id)
+    audio_play_tone(880, 55)
 }
 
 function abrirLoja() {
-    if (!loja) {
-        loja = instance_create(Loja)
-        loja.xmb = self
-    }
+    if (!loja) { loja = instance_create(Loja); loja.xmb = self }
     loja.abrir()
-    audio_play_tone(880, 60)
+    audio_play_tone(880, 55)
+}
+
+function abrirConfig() {
+    if (!config) { config = instance_create(Config); config.xmb = self }
+    config.abrir()
+    audio_play_tone(880, 55)
 }
 
 function iniciar(id) {
-    audio_play_tone(988, 120)
     save_set("ultimo", id)
-    save_set("visto_" + id, clock_date() + " " + clock_time())   // a tela do jogo mostra isso
+    save_set("visto_" + id, clock_date() + " " + clock_time())
     system_launch(id)
 }
 
-function tique() {
-    audio_play_tone(660, 30)
-}
-
-// ---------- itens ----------
-
-function contar(c) {
-    if (c == 0) { return 2 }
-    if (c == 1) { return max(1, array_length(jogos)) }
-    return 1
-}
-
-function rotulo(c, i) {
-    if (c == 0) { return ["Abrir configurações", "Desligar o console"][i] }
-    if (c == 1) { return "Nenhum jogo instalado" }
-    return "Abrir a loja"
-}
-
-function valor(c, i) {
-    if (c == 0 && i == 0) { return volume + "%  " + temaNomes[tema] }
-    return ""
-}
-
-function dica(c, i) {
-    if (c == 0 && i == 0) { return "Volume, tema, loja e controles" }
-    if (c == 0) { return "Fecha o console de verdade" }
-    if (c == 1) { return "Nada aqui: baixe um na loja" }
-    return "Baixar jogos novos"
-}
-
-// ---------- desenho ----------
-
 function draw() {
-    if (aplicativoAberto()) { return }   // quem desenha agora é a loja ou as configurações
+    if (aplicativoAberto()) { return }
     fundo()
-    draw_rectangle(0, 0, 320, 25, 0x07090C, 0.84)
-    draw_rectangle(0, 24, 320, 1, corTema(), 0.72)
-    draw_sprite("firmware/doodle.png", 8, 4, 18, 18, 1)
-    draw_text(31, 5, "DOODLE", 12, corTema())
-    draw_text(84, 8, "SISTEMA DE JOGOS", 8, 0xB6BBC3, 0.9)
-    var hora = clock_date() + "  " + clock_time()
-    draw_text(312 - string_width(hora, 9), 7, hora, 9, 0xFFFFFF)
-    if (store_busy()) {   // a loja continua trabalhando com o menu na tela
-        var baixa = "loja: conectando"
-        if (store_progress() > 0) { baixa = "baixando " + floor(store_progress() * 100) + "%" }
-        draw_text(312 - string_width(baixa, 8), 16, baixa, 8, 0xD8DCE4, 0.9)
+    var total = quantidade()
+    for (var i = 0; i < total; i += 1) {
+        var distancia = i - visual
+        if (abs(distancia) > 1.35) { continue }
+        var proximidade = 1 - min(1, abs(distancia))
+        var largura = 54 + 46 * proximidade
+        var proporcao = 0.55
+        if (i >= array_length(jogos)) { proporcao = 1 }
+        var altura = largura * proporcao
+        var x = 160 + distancia * 112 - largura / 2
+        var y = 72 - altura / 2
+        desenharItem(i, x, y, largura, altura, 0.45 + 0.55 * proximidade)
     }
-
-    // XMB horizontal: as três áreas continuam sempre visíveis e o foco desliza entre elas.
-    for (var c = 0; c < 3; c += 1) {
-        var x = 38 + c * 122
-        var s = 14
-        var a = 0.55
-        if (c == cat) {
-            s = 18
-            a = 1
-            draw_rectangle(x - 38, 29, 76, 24, 0x000000, 0.32)
-            draw_rectangle(x - 25, 52, 50, 2, corTema(), 1)
-        }
-        draw_sprite(icones[c], x - s / 2, 31, s, s, a)
-        var nome = cats[c]
-        if (c == 0) { nome = "Sistema" }
-        if (c == 1) { nome = "Biblioteca" }
-        draw_text(x + 13, 35, nome, 9, 0xFFFFFF, a)
-    }
-    draw_rectangle(8, 59, 304, 1, 0xFFFFFF, 0.14)
-    if (cat == 1) { biblioteca() }
-    else if (cat == 0) { sistema() }
-    else { lojaInicio() }
-
-    draw_rectangle(0, 163, 320, 1, 0xFFFFFF, 0.18)
-    var dicas = "ESQ/DIR  ÁREAS     CIMA/BAIXO  ITENS     A  ABRIR"
-    if (cat == 1 && array_length(jogos) > 0) { dicas = "CIMA/BAIXO  JOGO     A  JOGAR     Y  DETALHES" }
-    if (cat == 1 && array_length(jogos) == 0) { dicas = "A  ABRIR A LOJA     Y  DETALHES" }
-    draw_text(9, 168, dicas, 8, 0xEEF0F2, 0.86)
-
-    if (confirmando) { pergunta() }
-    if (fade < 1) {   // sai do preto do boot
-        draw_rectangle(0, 0, 320, 180, 0x000000, 1 - fade)
-    }
-    if (desligando > 0) {   // ...e volta para o preto ao desligar
-        draw_rectangle(0, 0, 320, 180, 0x000000, desligando)
-    }
+    centrado(132, tituloSelecionado(), 14, corTema())
 }
 
-function biblioteca() {
-    var total = array_length(jogos)
-    draw_text(11, 64, "BIBLIOTECA", 9, corTema())
-    draw_text(309 - string_width(total + " JOGOS", 8), 65, total + " JOGOS", 8, 0xC6CBD1, 0.9)
-    if (total == 0) {
-        draw_text(18, 91, "Sua biblioteca está vazia", 14, 0xFFFFFF)
-        draw_text(18, 112, "Abra a Loja para instalar jogos gratuitos.", 9, 0xC6CBD1)
-        draw_text(18, 128, "Os jogos ficam salvos neste console.", 9, 0x9299A4)
-        return
-    }
-    var idx = clamp(sel[1], 0, total - 1)
-    var id = jogos[idx]
-    draw_rectangle(10, 78, 88, 58, 0x050608, 0.85)
-    draw_sprite("games/" + id + "/icon.png", 12, 80, 84, 54, 1)
-    draw_rectangle(11, 78, 86, 1, corTema(), 1)
-    draw_text(108, 79, string_shorten(game_title(id), 198, 13), 13, 0xFFFFFF)
-    draw_rectangle(108, 96, 49, 10, corTema(), 0.95)
-    draw_text(112, 97, "INSTALADO", 7, 0x090A0C)
-    var detalhe = game_info(id, "descricao")
-    if (detalhe == "") { detalhe = "Jogo pronto para iniciar." }
-    var linhas = string_wrap(detalhe, 198, 9)
-    for (var i = 0; i < array_length(linhas) && i < 2; i += 1) {
-        draw_text(108, 111 + i * 10, linhas[i], 9, 0xD4D8DE, 0.92)
-    }
-    var save = "NOVO JOGO"
-    if (game_save_data(id) != "") { save = "PROGRESSO SALVO" }
-    draw_text(108, 133, save, 8, corTema(), 0.95)
-
-    // Faixa curta de capas: deixa os outros jogos descobríveis sem roubar foco do selecionado.
-    var inicio = max(0, min(idx - 1, total - 3))
-    for (var i = inicio; i < total && i < inicio + 3; i += 1) {
-        var slot = i - inicio
-        var x = 11 + slot * 101
-        var ativo = i == idx
-        if (ativo) { draw_rectangle(x, 145, 96, 15, corTema(), 0.88) }
-        draw_sprite("games/" + jogos[i] + "/icon.png", x + 2, 147, 22, 11, 1)
-        var tinta = 0xFFFFFF
-        if (ativo) { tinta = 0x08090A }
-        draw_text(x + 27, 148, string_shorten(game_title(jogos[i]), 67, 8), 8, tinta, 1)
-    }
+function tituloSelecionado() {
+    if (sel < array_length(jogos)) { return titulos[sel] }
+    if (sel == array_length(jogos)) { return "Loja" }
+    return "Configurações"
 }
 
-function sistema() {
-    draw_text(11, 64, "SISTEMA", 9, corTema())
-    var nome = "Personalizar o console"
-    var chamada = "Ajuste aparência, áudio, horário e catálogo."
-    if (sel[0] == 1) {
-        nome = "Desligar com segurança"
-        chamada = "Encerra a sessão depois da confirmação."
-    }
-    draw_sprite("firmware/doodle.png", 14, 82, 54, 54, 1)
-    draw_text(82, 82, nome, 14, 0xFFFFFF)
-    draw_text(82, 103, chamada, 9, 0xD4D8DE)
-    draw_text(82, 119, "Volume  " + volume + "%", 9, 0xAAB0B9)
-    draw_text(82, 132, "Tema  " + temaNomes[tema] + "   •   " + papelNomes[papel], 8, 0xAAB0B9)
-    var brilho = corTema()
-    if (sel[0] == 0) { draw_rectangle(11, 151, 297, 2, brilho, 0.8) }
-    else { draw_rectangle(11, 151, 297, 2, 0xFFFFFF, 0.2) }
-}
-
-function lojaInicio() {
-    draw_text(11, 64, "LOJA GRATUITA", 9, corTema())
-    draw_sprite(icones[2], 20, 83, 48, 48, 1)
-    draw_text(82, 83, "Descubra novos jogos", 14, 0xFFFFFF)
-    draw_text(82, 103, "Catálogo local funciona sem internet.", 9, 0xD4D8DE)
-    draw_text(82, 116, "Downloads e publicação são gratuitos.", 9, 0xAAB0B9)
-    var estado = "Catálogo pronto para abrir"
-    if (store_error() != "") { estado = "Loja: " + string_shorten(store_error(), 220, 8) }
-    if (store_busy()) { estado = "Conectando ao catálogo..." }
-    draw_text(82, 136, estado, 8, corTema())
-}
-
-function pergunta() {
-    caixaTema(30, 62, 260, 56)
-    centrado(160, 70, "Desligar o console?", 12, 1)
-    centrado(160, 88, "A: desligar     B: cancelar", 10, 0.9)
-}
-
-function item(c, i, y, on) {
-    var a = 0.6
-    if (on) {
-        a = 1
-        var brilho = 0xFFFFFF
-        if (tema == 5) { brilho = 0xFFC400 }
-        draw_rectangle(col - 24, y - 17, 262, 34, brilho, 0.07 + 0.04 * sin(t * 3))   // brilho pulsando
-    }
-    if (c == 1 && array_length(jogos) > 0) {
-        var w = 44
-        var h = 25
-        if (on) {
-            w = 58
-            h = 33
+function desenharItem(i, x, y, w, h, a) {
+    if (i < array_length(jogos)) {
+        var id = jogos[i]
+        if (!draw_sprite("games/" + id + "/icon.png", x, y, w, h, a)) {
+            draw_rectangle(x + w * 0.18, y + h * 0.12, w * 0.64, h * 0.76, temaCores[tema], a)
         }
-        if (!draw_sprite("games/" + jogos[i] + "/icon.png", col - 20, y - h / 2, w, h, a)) {
-            draw_rectangle(col - 20, y - h / 2, w, h, 0x607090, a)
-        }
-        draw_text(col + 46, y - 9, string_shorten(titulos[i], 182, 11), 11, 0xFFFFFF, a)
-        if (on) {
-            var info = "Sem dados salvos"
-            if (game_save_data(jogos[i]) != "") { info = "Dados salvos" }
-            draw_text(col + 46, y + 4, info, 9, 0xD8DCE4, 0.9)
-        }
-        return
-    }
-    draw_sprite(icones[c], col - 8, y - 8, 16, 16, a)
-    draw_text(col + 16, y - 9, rotulo(c, i), 11, 0xFFFFFF, a)
-    var v = valor(c, i)
-    if (v != "" && y > row) {   // itens acima das categorias mostram só o nome
-        draw_text(302 - string_width(v, 10), y - 8, v, 10, 0xFFFFFF, a)
-    }
-    if (on) {
-        draw_text(col + 16, y + 3, dica(c, i), 9, 0xD8DCE4, 0.9)
-    }
-}
-
-function fundo() {
-    if (papel == 0) {
-        draw_gradient(0, 0, 320, 180, 0x050608, 0x17130A)
-        for (var x = 0; x < 320; x += 6) {
-            var y = 128 + sin(x * 0.025 + t * 0.55) * 12 + sin(x * 0.052 - t * 0.35) * 4
-            draw_gradient(x, y - 5, 6, 5, 0xFFC400, 0xFFC400, 0, 0.22)
-            draw_gradient(x, y, 6, 7, 0xFFC400, 0xFFC400, 0.18, 0)
-        }
-    } else if (papel == 1) {
-        draw_gradient(0, 0, 320, 180, 0x0B1115, 0x10191D)
-        for (var x = 0; x < 320; x += 20) { draw_rectangle(x, 26, 1, 134, 0x8BB1A7, 0.12) }
-        for (var y = 40; y < 164; y += 20) { draw_rectangle(0, y, 320, 1, 0x8BB1A7, 0.12) }
-        for (var i = 0; i < 10; i += 1) {
-            var px = (i * 73 + 19) % 320
-            var py = 30 + (i * 47 + 13) % 130
-            draw_rectangle(px, py, 2, 2, corTema(), 0.55)
-        }
-    } else if (papel == 2) {
-        draw_gradient(0, 0, 320, 180, 0x080E20, 0x171E3A)
-        for (var i = 0; i < 30; i += 1) {
-            var px = (i * 97 + 23) % 320
-            var py = 28 + (i * 53 + 9) % 130
-            var s = 1
-            if (i % 5 == 0) { s = 2 }
-            draw_rectangle(px, py, s, s, 0xDCE5FF, 0.28 + 0.2 * sin(t + i * 2))
-        }
-        draw_rectangle(0, 149, 320, 31, 0x070B17, 0.55)
-        draw_gradient(0, 146, 320, 3, 0x6676BD, 0x6676BD, 0, 0.5)
-    } else if (papel == 3) {
-        draw_gradient(0, 0, 320, 180, 0x17112A, 0x6A3154)
-        draw_gradient(0, 82, 320, 45, 0xE57A45, 0x9D4C55)
-        for (var i = 0; i < 8; i += 1) {
-            var y = 116 + i * 6
-            draw_gradient(0, y, 320, 6, 0x492642, 0x171526, 0.28, 0.82)
-        }
-        draw_rectangle(0, 163, 320, 17, 0x101019, 0.9)
+    } else if (i == array_length(jogos)) {
+        lojaIcone(x, y, w, h, a)
     } else {
-        draw_gradient(0, 0, 320, 180, 0x050B16, 0x0A2528)
-        // Aurora em fitas pixeladas e irregulares, com estrelas e uma linha de montanhas.
-        // As luzes ocupam o terço central para que os textos do XMB continuem legíveis.
-        for (var i = 0; i < 18; i += 1) {
-            var sx = (i * 83 + 17) % 320
-            var sy = 31 + (i * 47 + 9) % 98
-            var tam = 1
-            if (i % 6 == 0) { tam = 2 }
-            draw_rectangle(sx, sy, tam, tam, 0xE9E8B2, 0.3 + 0.2 * sin(t + i))
-        }
-        for (var camada = 0; camada < 3; camada += 1) {
-            var cor = 0x78E5C5
-            if (camada == 1) { cor = 0x39BBA0 }
-            if (camada == 2) { cor = 0x2D877B }
-            for (var x = 0; x < 320; x += 6) {
-                var fase = x * (0.027 + camada * 0.008) + t * (0.22 + camada * 0.09)
-                var y = 47 + camada * 18 + sin(fase) * 12 + sin(fase * 0.57 + 1.4) * 5
-                var h = 3 + (x / 6 + camada) % 4
-                draw_rectangle(x, y, 6, h, cor, 0.12 + 0.1 * sin(fase + camada))
-                draw_rectangle(x, y + h, 6, 3, cor, 0.08)
-            }
-        }
-        for (var x = 0; x < 320; x += 8) {
-            var montanha = 13 + (x * 7 + floor(t * 3)) % 17
-            draw_rectangle(x, 163 - montanha, 8, montanha + 17, 0x061018, 0.96)
-        }
+        draw_sprite("firmware/icons/gear.png", x, y, w, h, a)
     }
 }
 
-// O fundo e o cabeçalho de qualquer aplicativo do firmware: assim o tema escolhido vale em todas as
-// telas, não só no menu, e não há quatro cópias deste cabeçalho espalhadas.
+function lojaIcone(x, y, w, h, a) {
+    draw_sprite("firmware/icons/storefront.png", x, y, w, h, a)
+}
+
+function fundo() { draw_rectangle(0, 0, 320, 180, papelCores[papel], 1) }
+
 function fundoApp(titulo, canto) {
     fundo()
-    draw_rectangle(0, 0, 320, 16, 0x06080B, 0.88)
-    draw_rectangle(0, 15, 320, 1, corTema(), 0.9)
-    draw_text(7, 3, titulo, 10, corTema())
-    if (canto != "") { draw_text(313 - string_width(canto, 8), 4, canto, 8, 0xE4E7EB) }
+    if (titulo != "") { centrado(8, titulo, 10, corTema()) }
 }
 
 function papelMini(x, y, w, h) {
-    if (papel == 0) {
-        draw_gradient(x, y, w, h, 0x050608, 0x17130A)
-        draw_gradient(x, y + h * 0.63, w, h * 0.14, corTema(), 0x17130A, 0.34, 0)
-        draw_gradient(x, y + h * 0.72, w, h * 0.1, 0x050608, corTema(), 0, 0.2)
-    } else if (papel == 1) {
-        draw_gradient(x, y, w, h, 0x0B1115, 0x10191D)
-        for (var i = 1; i < 6; i += 1) { draw_rectangle(x + i * w / 6, y, 1, h, 0x8BB1A7, 0.35) }
-        for (var i = 1; i < 4; i += 1) { draw_rectangle(x, y + i * h / 4, w, 1, 0x8BB1A7, 0.35) }
-        draw_rectangle(x + w * 0.68, y + h * 0.26, 3, 3, corTema(), 1)
-    } else if (papel == 2) {
-        draw_gradient(x, y, w, h, 0x080E20, 0x171E3A)
-        draw_rectangle(x + w * 0.2, y + h * 0.25, 2, 2, 0xFFFFFF, 0.8)
-        draw_rectangle(x + w * 0.62, y + h * 0.4, 2, 2, 0xFFFFFF, 0.65)
-        draw_rectangle(x, y + h * 0.78, w, h * 0.22, 0x070B17, 0.8)
-    } else if (papel == 3) {
-        draw_gradient(x, y, w, h * 0.6, 0x17112A, 0x6A3154)
-        draw_gradient(x, y + h * 0.6, w, h * 0.4, 0xE57A45, 0x492642)
-        draw_rectangle(x, y + h * 0.8, w, h * 0.2, 0x101019, 0.85)
-    } else {
-        draw_gradient(x, y, w, h, 0x050B16, 0x0A2528)
-        for (var i = 0; i < 8; i += 1) {
-            var sx = x + (i * 29 + 9) % w
-            var sy = y + (i * 17 + 5) % (h * 0.65)
-            draw_rectangle(sx, sy, 1, 1, 0xE9E8B2, 0.8)
-        }
-        for (var faixa = 0; faixa < 3; faixa += 1) {
-            var cor = 0x78E5C5
-            if (faixa == 1) { cor = 0x39BBA0 }
-            if (faixa == 2) { cor = 0x2D877B }
-            for (var i = 0; i < 9; i += 1) {
-                var px = x + i * w / 9
-                var fase = i * 0.7 + faixa * 1.8
-                var py = y + h * (0.32 + faixa * 0.16) + sin(fase) * h * 0.1
-                draw_rectangle(px, py, w / 9 + 1, 3 + (i + faixa) % 3, cor, 0.42)
-            }
-        }
-        for (var i = 0; i < 9; i += 1) {
-            var px = x + i * w / 9
-            var montanha = h * (0.16 + (i * 7 % 13) / 100)
-            draw_rectangle(px, y + h - montanha, w / 9 + 1, montanha, 0x061018, 0.96)
-        }
-    }
-    draw_rectangle(x, y, w, 1, corTema(), 0.9)
+    draw_rectangle(x, y, w, h, papelCores[papel], 1)
+    draw_rectangle(x + w * 0.15, y + h * 0.35, w * 0.7, 2, 0xD3A347, 0.8)
+    draw_rectangle(x + w * 0.25, y + h * 0.58, w * 0.48, 2, corTema(), 0.72)
 }
 
-// A caixa das perguntas (desligar, apagar save, desinstalar): mesma cara em qualquer tela, na cor do tema.
 function caixaTema(x, y, w, h) {
-    draw_rectangle(0, 0, 320, 180, 0x000000, 0.7)
-    if (tema == 5) {
-        draw_rectangle(x, y, w, h, 0x17130A)
-        draw_rectangle(x, y, w, 2, 0xFFC400, 0.8)
-        return
-    }
-    draw_rectangle(x, y, w, h, escuro(temaCores[tema], 0.15))
-    draw_rectangle(x, y, w, 2, 0xFFFFFF, 0.5)
+    draw_rectangle(0, 0, 320, 180, 0xCDA657, 0.54)
+    draw_rectangle(x, y, w, h, 0xFFF4D7, 1)
+    draw_rectangle(x, y, w, 2, corTema(), 1)
 }
 
-function corTema() {
-    return temaCores[tema]
-}
+function corTema() { return temaCores[tema] }
 
-function escuro(c, k) {   // a mesma cor com brilho k (0..1)
+function escuro(c, k) {
     return make_color_rgb(floor(c / 65536) % 256 * k, floor(c / 256) % 256 * k, c % 256 * k)
 }
 
-function centrado(x, y, s, size, a) {
-    draw_text(x - string_width(s, size) / 2, y, s, size, 0xFFFFFF, a)
+function centrado(y, texto, size, color) {
+    draw_text((320 - string_width(texto, size)) / 2, y, texto, size, color)
 }

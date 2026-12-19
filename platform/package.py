@@ -1,0 +1,58 @@
+import subprocess as sp, pathlib,sys,os,re,shutil,zipfile
+P=pathlib.Path
+root=P(__file__).resolve().parents[1]
+os.chdir(root)
+tools=root.parent/'v03-tools'
+dist=root.parents[1]/'outputs/Doodle-0.3'
+dist.mkdir(exist_ok=True,parents=True)
+u=P('out/U')
+d=P('out/D')
+for p in ('os','firmware','catalog','games','licenses'): (u/p).mkdir(parents=True,exist_ok=True)
+def cp(src,dest):
+    if P(src).is_dir():shutil.copytree(src,dest,dirs_exist_ok=True)
+    else:shutil.copy2(src,dest)
+cp(tools/'qemu',u/'qemu')
+cp(tools/'linux/vmlinuz-doodle',u/'os/vmlinuz')
+cp(tools/'linux/GPL-2.0.txt',u/'licenses')
+for f in ('linux','qemu'):
+    cp('platform/'+f+('/README.md' if f=='linux' else '/ORIGEM.md'),u/'licenses'/(f+'.md'))
+cp('out/doodle.cpio',u/'os')
+cp('out/doodle.exe',u)
+cp('platform/host/font',u/'font')
+cp('firmware/icons',u/'firmware/icons')
+cp('firmware/doodle.png',u/'firmware')
+mingw=P('C:/msys64/mingw64')
+seen=set()
+def deps(path):
+    data=sp.check_output([mingw/'bin/objdump.exe','-p',path])
+    for dep in re.findall(rb'DLL Name: ([^\r\n]+)',data):
+        lib=mingw/'bin'/dep.decode().strip()
+        if not lib.exists() or lib in seen:continue
+        seen.add(lib);cp(lib,u);deps(lib)
+deps(u/'doodle.exe')
+for lic in (mingw/'share/licenses').iterdir():
+    if any(lic.name.lower().replace('lib','') in f.name.lower() for f in seen):cp(lic,u/'licenses'/lic.name)
+for src in P('games').iterdir():
+    if not (src/'main.doo').exists():continue
+    dst=u/'catalog'/src.name
+    dst.mkdir(exist_ok=True)
+    for f in src.iterdir():
+        if f.suffix not in ['.md','.doo','.sav']:cp(f,dst/f.name)
+    with (dst/'info.txt').open('a',encoding='utf8') as f:f.write('\nversao: 0.3\n')
+    sp.run(['out/doo-tool.exe','--build',src,dst/'jogo.doobc','.'],check=True)
+    sp.run(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','platform/host/manifest.ps1','-Directory',dst],check=True)
+    if src.name!='doo-craft':cp(dst,u/'games'/src.name)
+if '--stage' in sys.argv:sys.exit()
+cp('platform/LEIA-ME.md',u)
+cp(u,d)
+cp('platform/sdk',d/'sdk')
+cp('platform/sdk/doo.cmd',d)
+cp('sdk/prefabs',d/'sdk/prefabs')
+cp('out/doo-tool.exe',d/'sdk')
+cp('platform/host/manifest.ps1',d/'sdk')
+for folder in (u,d):
+    name='Doodle-0.3-'+folder.name
+    with zipfile.ZipFile(dist/(name+'-Windows.zip'),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
+        for f in folder.rglob('*'):
+            if f.is_file() and f.suffix not in ['.log','.sav','.cfg','.bak']:z.write(f,name+'/'+f.relative_to(folder).as_posix())
+    print(name,flush=True)

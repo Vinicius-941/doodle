@@ -24,32 +24,24 @@ function step() {
 
 function draw() {
     if (!aberta) { return }
-    xmb.fundoApp("CONTROLES", "teclado")
+    xmb.fundoApp("Controles", "")
 
     for (var i = 0; i < array_length(botoes); i += 1) {
         var y = 20 + i * 13
-        if (i % 2 == 0) { draw_rectangle(6, y - 2, 148, 13, 0xFFFFFF, 0.05) }
-        draw_text(12, y, button_name(botoes[i]), 10, 0xFFFFFF)
-        draw_text(70, y, button_key(botoes[i]), 10, 0xD8DCE4)
+        draw_text(12, y, button_name(botoes[i]), 10, 0x67450E)
+        draw_text(70, y, button_key(botoes[i]), 10, 0xA56800)
     }
 
     // Estes três não passam pela tabela de botões: são eixos, lidos direto do teclado pelo simulador.
-    par(166, 24, "Direcional e analógico", "Setas")
-    par(166, 54, "Analógico direito", "I J K L")
-    par(166, 84, "Gatilhos", "E e R")
+    par(166, 25, "Direção", "Setas")
+    par(166, 50, "Câmera", "I J K L")
+    par(166, 75, "Gatilhos", "E / R")
 
-    draw_text(166, 118, "Com um controle de Xbox", 9, 0xFFFFFF, 0.85)
-    draw_text(166, 128, "plugado, tudo vem dele.", 9, 0xFFFFFF, 0.85)
-    draw_text(166, 146, "Dois jogadores: o segundo", 9, 0xD8DCE4, 0.8)
-    draw_text(166, 156, "joga só no controle.", 9, 0xD8DCE4, 0.8)
-
-    draw_text(12, 142, "No simulador: F11 alterna tela", 9, 0xFFFFFF, 0.7)
-    draw_text(12, 152, "cheia e F3 mostra os contadores.", 9, 0xFFFFFF, 0.7)
-
-    draw_text(6, 167, "B volta", 9, 0xFFFFFF, 0.75)
+    draw_text(12, 142, "F11 tela cheia", 9, 0x79551A, 0.9)
+    draw_text(12, 154, "F3 desempenho", 9, 0x79551A, 0.9)
 }
 
 function par(x, y, nome, tecla) {
-    draw_text(x, y, nome, 9, 0xFFFFFF, 0.9)
-    draw_text(x, y + 11, tecla, 10, 0xD8DCE4)
+    draw_text(x, y, nome, 9, 0x67450E, 0.9)
+    draw_text(x, y + 11, tecla, 10, 0xA56800)
 }

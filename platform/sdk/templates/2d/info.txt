@@ -1,0 +1,3 @@
+titulo: Quadrado em movimento
+descricao: Mova o quadrado com o direcional. Pressione A para trocar de cor e salvar.
+versao: 1.0

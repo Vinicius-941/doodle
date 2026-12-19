@@ -33,7 +33,7 @@ O Doodle é um console com linguagem própria, a **Doo**. As peças:
 | VM | `vm-runtime/` | Executa o bytecode e chama o ciclo de vida dos objetos |
 | SDK | `sdk/` | Física, leitores de `.obj`/`.wav`, saves e os **prefabs** (objetos prontos, em Doo) |
 | Simulador | `simulator/` | O "hardware" virtual no Windows: vídeo (OpenGL), controle, áudio, tela de erro |
-| Firmware | `firmware/` | O sistema do console (boot e menu estilo XMB), escrito em Doo |
+| Firmware | `firmware/` | O sistema do console (boot e carrosséis de navegação), escrito em Doo |
 | Jogos | `games/` | Uma pasta por jogo |
 
 A tela do console tem **320 × 180** pixels (16:9). Por padrão, o simulador acompanha o vsync do monitor
@@ -865,10 +865,10 @@ menu e apaga o save na tela do jogo (**Y** no menu), pedindo confirmação antes
 
 ## 13. Firmware e APIs de sistema
 
-O firmware é um programa Doo com privilégios, e são seis arquivos em `firmware/`: o boot (`main.doo`), o
-menu estilo XMB (`Xmb.doo`) com as categorias Configurações, Jogos e Loja, e quatro telas de aplicativo —
-a loja (`Loja.doo`), as configurações (`Config.doo`), a ficha do jogo (`Jogo.doo`) e os controles
-(`Controles.doo`). Só ele pode usar:
+O firmware é um programa Doo com privilégios. O boot (`main.doo`) mostra apenas o mascote que cresce e
+encolhe; depois, `Xmb.doo` abre um carrossel horizontal com jogos, Loja e Configurações. **A** abre/joga,
+**Y** abre a ficha e **B** retorna preservando a seleção. Loja e ajustes também têm carrosséis. As telas
+auxiliares ficam em `Loja.doo`, `Config.doo`, `Jogo.doo`, `Relogio.doo` e `Controles.doo`. Só o firmware pode usar:
 
 | Função | Descrição |
 |---|---|
@@ -878,24 +878,25 @@ a loja (`Loja.doo`), as configurações (`Config.doo`), a ficha do jogo (`Jogo.d
 | `system_fullscreen(liga)` | Liga/desliga a tela cheia; sem argumento, responde se está em tela cheia |
 | `system_clock_offset()` | Offset local atual em minutos, positivo a leste de UTC |
 | `system_clock_config(offset, manual, "AAAA-MM-DD HH:MM")` | Configura offset fixo e hora manual, ou volta à hora do Windows; retorna `false` se a entrada for inválida |
+| `system_text_large()` / `(booleano)` | Consulta ou aplica o tamanho maior de texto; firmware e jogos recebem a mesma preferência |
 | `store_set_url(endereço)` | Endereço da loja |
 | `store_refresh()` | Busca o catálogo (em segundo plano) |
 | `store_install(id)` | Baixa e instala um jogo do catálogo (em segundo plano) |
 | `store_uninstall(id)` | Apaga um jogo que veio da loja |
 
-As configurações do firmware ficam em `saves/sistema.sav`: `volume`, `tema`, `telaCheia`, `loja` (endereço), `ultimo`
+As configurações do firmware ficam em `saves/sistema.sav`: `volume`, `tema`, `papel`, `textoMaior`, `telaCheia`, `loja` (endereço), `ultimo`
 (último jogo aberto, que o menu escolhe no boot) e um `visto_<id>` por jogo, com a data da última vez que
 ele rodou.
 
-**O tema vale em todas as telas.** Quem desenha o fundo e o cabeçalho de qualquer aplicativo é o menu, em
-`Xmb.fundoApp(titulo, canto)`, na cor do tema escolhido; as perguntas de confirmação saem de
-`Xmb.caixaTema(x, y, w, h)`, e cada aplicativo pinta o foco da sua UI com `canvas.tint(xmb.corTema())`.
-Assim não há quatro cópias do mesmo cabeçalho, e trocar o tema repinta o console inteiro.
+**Paleta do sistema:** creme pastel no fundo, com amarelo-mel, dourado e ocre nos glifos e ícones. `fundoApp`
+e `caixaTema` usam os mesmos tons; os jogos mantêm suas próprias artes. O mascote está em tons de âmbar e
+a fonte bitmap Doodle Sans, inclusa no executável SDL, não depende de fontes do PC; veja
+[docs/doodle-sans.md](doodle-sans.md).
 
 **Tela cheia:** as configurações têm "Tela cheia: sim/não", guardado na chave `telaCheia`. "Sim" liga no
 boot; "não" não força nada, para não brigar com `--console`. F11 e Alt+Enter continuam alternando na hora.
 
-**Desligar:** a coluna Configurações tem "Desligar o console", que pergunta antes, apaga a tela e fecha o
+**Desligar:** Configurações contém "Desligar", que pergunta antes, apaga a tela e fecha o
 processo. Por baixo é o mecanismo que já existia: quem destrói o objeto raiz do firmware desliga o console
 (num jogo, destruir a raiz volta para o menu).
 
@@ -904,26 +905,23 @@ assinado** por essa chave — pacote adulterado no caminho, ou vindo de outra lo
 de gravar. Sem `loja.pub`, instala sem conferir (modo caseiro). A chave privada fica com quem publica e
 nunca vai para o console. É ECDSA P-256, do próprio Windows.
 
-**Configurações como aplicativo** (`firmware/Config.doo`): volume, tema, o endereço da loja (escrito no
-teclado da tela, que antes só dava para mudar na mão em `saves/sistema.sav`), o botão "Controles" e o
-"sobre" com a resolução, quantos jogos estão instalados e o estado da loja. **B** volta ao menu.
+**Configurações como carrossel** (`firmware/Config.doo`): volume, tom de amarelo, cinco fundos pastel,
+catálogo local/pessoal, tela cheia, texto maior, relógio, controles e desligar. **A** aplica/abre e **B** volta.
 
 **A tela de controles** (`firmware/Controles.doo`): o botão "Controles" nas configurações mostra que tecla
 faz cada botão do console — a tabela vem de `button_key()`, ou seja, do próprio motor, e por isso nunca
 briga com o teclado de verdade. Os eixos (direcional, analógicos e gatilhos) não são botões e estão escritos
 na tela.
 
-**A tela do jogo** (`firmware/Jogo.doo`): **Y** em cima de um jogo no menu abre a ficha dele em tela cheia
-— capa grande, título, quanto ocupa em disco, se tem dados salvos, quando foi jogado pela última vez e se
-veio da loja, mais a `descricao:` do `info.txt` — com Jogar, Apagar dados salvos, Desinstalar (só o que veio da loja) e Voltar. Apagar e
+**A tela do jogo** (`firmware/Jogo.doo`): **Y** em cima de um jogo no carrossel abre a ficha — capa grande,
+título, espaço em disco, estado do save e a `descricao:` do `info.txt` — com Jogar, Apagar save,
+Desinstalar (só o que veio da loja) e Voltar. Apagar e
 desinstalar pedem confirmação, que o menu lateral antigo não pedia. Sem nada para apagar, o botão fica
 apagado. O menu guarda o último jogo aberto (chave `ultimo`) e volta nele.
 
-**A loja como aplicativo** (`firmware/Loja.doo`): a coluna Loja do menu tem um item só, "Abrir a loja", que
-entrega a tela inteira para ela — lista rolando à esquerda, detalhes do jogo à direita (ícone, título,
-descrição, tamanho e se já está instalado), busca pelo teclado da tela e barra de progresso do download.
-**A** instala ou abre, **X** atualiza o catálogo, **Y** desinstala e **B** volta ao menu. É um objeto Doo
-como outro qualquer, montado com os prefabs de UI do SDK (`Canvas`, `List`, `TextField`, `Button`).
+**A loja como carrossel** (`firmware/Loja.doo`): capas dos jogos gratuitos passam uma por vez. **A** instala
+ou abre, **X** atualiza, **Y** abre a busca no teclado virtual e **B** volta ao carrossel principal. A capa,
+o título e o progresso ocupam o espaço da tela sem uma lista lateral.
 
 **Capas do catálogo:** um jogo que ainda não está instalado não tem capa em disco, então a loja baixa os
 `icon.png` do catálogo para `cache/loja/` logo depois de pegar a lista (são alguns KB cada) e `store_icon()`
@@ -973,7 +971,8 @@ A cadência é escolhida por jogo via `fps:` em `info.txt`, sem teto global (se�
 | Triângulos | 30 000 por quadro | Aviso no terminal e o contador fica vermelho |
 | Desenhos | 600 por quadro | Idem |
 | Mídia | 8 MB de textura e som carregados | Idem |
-| Estado do jogo | Estimativa de 16 MiB por jogo após os callbacks de cada quadro | O jogo congela com diagnóstico e HOME retorna ao firmware; é uma estimativa do estado VM vivo, não do processo inteiro |
+| Estado Doo | Perfil oficial de 32 MiB por jogo, estimado após os callbacks de cada quadro | O jogo é suspenso com diagnóstico ao exceder. A conta cobre valores VM alcançáveis (objetos, arrays, structs e strings), não é uma quota do processo nem inclui bytecode, alocador C++, drivers ou GPU; não a trate como teto físico garantido |
+| Armazenamento de jogos | 2048 MiB cumulativos em `games/` | Instalação pela loja e catálogo local recusa pacote que ultrapasse o espaço livre; saves, firmware e cache ficam fora da conta |
 | Luzes | 8 por quadro | A nona é recusada (`light_point` devolve `false`) |
 | Vozes de áudio | 24 ao mesmo tempo, como o PS1 | A mais antiga (fora as de loop e posicionais) cede o lugar |
 | Jogadores | 2 controles | O teclado conta como jogador 1 |

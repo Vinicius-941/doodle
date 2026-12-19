@@ -76,7 +76,7 @@ function Update-ProjectSummary {
     $sourceBytes = ($files | Where-Object Extension -EQ '.doo' | Measure-Object Length -Sum).Sum
     $mediaBytes = ($files | Where-Object { $_.Extension -ne '.doo' } | Measure-Object Length -Sum).Sum
     $line1 = 'Projeto: ' + [IO.Path]::GetFileName($script:CurrentProject) + '  |  Código Doo no disco: ' + [math]::Round($sourceBytes / 1KB,1) + ' KB  |  Recursos em disco: ' + [math]::Round($mediaBytes / 1KB,1) + ' KB'
-    $line2 = 'Orçamento alvo: 16 MiB por jogo. Use F3 durante a execução para ver a estimativa ao vivo da VM. A estimativa não inclui heap do processo, bytecode, temporários, alocador nem GPU. Arquivos de mídia estão separados pelo tamanho em disco; isso não é RAM de mídia.'
+    $line2 = 'Perfil oficial: 32 MiB por jogo. Use F3 durante a execução para ver a estimativa da VM; ela não é um teto físico do processo. A medição não inclui bytecode, temporários, alocações do host nem GPU. Jogos instalados compartilham 2048 MiB de espaço em disco; saves e sistema ficam separados.'
     $script:Summary.Text = $line1 + [Environment]::NewLine + $line2
 }
 
