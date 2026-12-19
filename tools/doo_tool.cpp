@@ -31,11 +31,24 @@ static std::vector<SourceFile> sourceFiles(const fs::path& dir) {
     std::vector<SourceFile> files;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->is_regular_file(ec) && it->path().extension() == ".doo")
+        if(it->is_symlink(ec))throw std::runtime_error("link recusado no projeto");
+        if (it->is_regular_file(ec) && (it->path().extension() == ".doo"))
             files.push_back({it->path().filename().u8string(), readText(it->path())});
     }
     if (ec) throw std::runtime_error("não foi possível listar " + dir.u8string());
     std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.file < b.file; });
+    auto modules=dir/"modules";
+    if(fs::exists(modules)){
+        if(fs::is_symlink(modules)||!fs::is_directory(modules))throw std::runtime_error("pasta de módulos inválida");
+        for(auto& entry:fs::recursive_directory_iterator(modules)){
+            if(entry.is_symlink())throw std::runtime_error("link recusado em modules");
+            if(!entry.is_regular_file()||entry.path().extension()!=".doo")continue;
+            auto source=readText(entry.path());
+            if(source.find("export object")==std::string::npos)throw std::runtime_error("use export object no módulo "+entry.path().u8string());
+            files.push_back({entry.path().lexically_relative(dir).generic_u8string(),source});
+        }
+        std::sort(files.begin(),files.end(),[](auto& a,auto& b){return a.file<b.file;});
+    }
     auto main = std::find_if(files.begin(), files.end(), [](const auto& f) { return f.file == "main.doo"; });
     if (main != files.end()) std::iter_swap(files.begin(), main);
     if (files.empty()) throw std::runtime_error("nenhum arquivo .doo em " + dir.u8string());
@@ -68,7 +81,7 @@ static void registerCompileEnvironment(VM& vm) {
                                      {"volume", Value(1.0)}, {"loop", Value(false)}, {"range", Value(20.0)}};
 
     const char* hostNatives[] = {
-        "language", "region", "ram_used", "ram_limit", "ram_peak", "frame_rate",
+        "language", "region", "ram_used", "ram_limit", "ram_largest_free", "input_unit", "ram_peak", "asset_read", "music_stream", "music_fade", "music_stop", "physics_alpha", "physics_rate", "frame_rate",
         "button_check_released", "direction_x", "direction_y", "audio_listener", "audio_play_at", "audio_stop_sound",
         "audio_play_loop", "audio_play_sound", "audio_play_tone", "audio_source_play", "audio_source_stop", "centered",
         "button_check", "button_check_pressed", "button_key", "button_name", "camera_set", "camera_set_ortho",
@@ -86,7 +99,7 @@ static void registerCompileEnvironment(VM& vm) {
     };
     for (const char* name : hostNatives) {
         if (vm.nativeIndex.count(name)) continue;
-        vm.addNative(name, [](Instance&, std::vector<Value>&) { return Value(); });
+        vm.addNative(name, [name](Instance&, std::vector<Value>&)->Value { throw std::runtime_error(std::string(name)+": esta função requer o console"); });
     }
 }
 
@@ -116,12 +129,13 @@ static int check(const fs::path& root) {
     return 0;
 }
 
-static int build(const fs::path& dir, const fs::path& output, const fs::path& root) {
+static int build(const fs::path& dir, const fs::path& output, const fs::path& root,bool release=false) {
     auto files = sourceFiles(dir);
     VM vm;
     auto library = prefabs(root);
     registerCompileEnvironment(vm);
     auto defs = compileAll(files, vm, false, library);
+    if(release)for(auto& def:defs)for(auto& fn:def->funcs)std::fill(fn.lines.begin(),fn.lines.end(),0);
     auto bytes = saveBytecode(defs, vm);
     (void)loadBytecode(bytes, vm, false, output.u8string());
     fs::create_directories(output.parent_path().empty() ? fs::current_path() : output.parent_path());
@@ -160,9 +174,38 @@ static int runDooTool(int argc, char** argv) {
             return 0;
         }
         const std::string command = argv[1];
+        if(command=="--complete"&&argc==5){
+            auto src=readText(fs::u8path(argv[2]));
+            int line=std::stoi(argv[3]),col=std::stoi(argv[4]);
+            if(line<1||col<1)throw std::runtime_error("linha e coluna começam em 1");
+            size_t pos=0;
+            while(--line){auto next=src.find('\n',pos);if(next==std::string::npos)throw std::runtime_error("linha inexistente");pos=next+1;}
+            while(--col&&pos<src.size()&&src[pos]!='\n'){
+                ++pos;while(pos<src.size()&&(src[pos]&0xc0)==0x80)++pos;
+            }
+            VM vm;registerCompileEnvironment(vm);
+            for(auto& s:completeD(vm,src.substr(0,pos)))std::cout<<s<<"\n";
+            return 0;
+        }
+        if(command=="--api"){
+            VM vm;registerCompileEnvironment(vm);
+            for(auto& s:completeD(vm,""))std::cout<<s<<"\n";
+            return 0;
+        }
+        if(command=="--test"&&argc==4){
+            VM vm;registerCompileEnvironment(vm);
+            auto defs=compileAll(sourceFiles(fs::u8path(argv[2])),vm,false,prefabs(fs::u8path(argv[3])));
+            int count=0;
+            for(auto& d:defs)for(auto& fn:d->funcIndex)if(fn.first.rfind("test_",0)==0&&fn.first.find('.')==std::string::npos){
+                auto instance=vm.instantiate(d);vm.call(*instance,fn.first);
+                std::cout<<"ok "<<d->name<<"."<<fn.first<<"\n";++count;
+            }
+            if(!count)throw std::runtime_error("nenhuma função test_ encontrada");
+            return 0;
+        }
         if (command == "--check") return check(argc > 2 ? fs::u8path(argv[2]) : root);
-        if (command == "--build" && (argc == 4 || argc == 5))
-            return build(fs::u8path(argv[2]), fs::u8path(argv[3]), argc == 5 ? fs::u8path(argv[4]) : root);
+        if (command == "--build" && (argc == 4 || argc == 5 || (argc==6 && std::string(argv[5])=="--release")))
+            return build(fs::u8path(argv[2]), fs::u8path(argv[3]), argc >= 5 ? fs::u8path(argv[4]) : root,argc==6);
         std::cerr << "uso inválido; execute doo-tool --help\n";
         return 2;
     } catch (const std::exception& e) {

@@ -23,6 +23,13 @@ public:
             throw std::runtime_error("raiz de recursos não é uma pasta existente");
     }
 
+    std::ifstream openAsset(const std::string& path){
+        auto file=resolve(path,false);
+        if(!file||!std::filesystem::is_regular_file(*file))throw std::runtime_error("recurso inválido");
+        std::ifstream in(*file,std::ios::binary);
+        if(!in)throw std::runtime_error("recurso indisponível");
+        return in;
+    }
     bool read(const std::string& relativePath, Bytes& bytes) override {
         const auto path = resolve(relativePath, false);
         if (!path) return false;

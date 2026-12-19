@@ -1,4 +1,4 @@
-# Doodle 0.4 para Windows x64
+# Doodle 0.5 · Build local para Windows x64
 
 Extraia a pasta inteira em um local com permissão de escrita. Abra **doodle.exe** e aguarde o Linux iniciar. A janela usa OpenGL. Em caso de falha, consulte failure.log, boot.log, qemu.log e console.log nessa pasta. Não execute a partir do visualizador de ZIP.
 
@@ -6,13 +6,34 @@ Use as setas para o direcional. Z, X, A e S correspondem a A, B, X e Y. Q e W s�
 
 O carrossel inclui Quadrado e Vale das Moedas, Configurações e Loja. Abra a loja com Z e instale DooCraft pelo catálogo local gratuito. S abre a ficha de um jogo. Para remover, pressione A na ficha e confirme. Saves ficam separados em saves/ e permanecem ao remover. Cada instalação extraída tem seus próprios dados. Não substitua a pasta de uma versão anterior.
 
-Na edição D, abra um terminal na pasta do programa e execute .\doo.cmd help. O guia em sdk/LEIA-ME.md mostra como criar, compilar e depurar um projeto. Para transferir um pacote entre instalações, feche o console e copie a pasta gerada em catalog/ID para catalog/ no destino. Abra a loja para validar e instalar.
+Na edição D, abra um terminal na pasta do programa e execute .\doo.cmd help. O guia em sdk/LEIA-ME.md mostra como criar, compilar e depurar um projeto. Para transferir um pacote entre instalações, feche o console e copie ID.dgame para catalog/ no destino, mantendo o nome. Para atualizar um ID existente use install no SDK. Abra a loja para validar e instalar.
 
-## Novidades da 0.4
+## Nova tela inicial
+
+Esquerda e direita percorrem as capas. Use baixo ou Start para entrar nos cinco atalhos. Navegue com esquerda e direita, confirme com Z e volte com X. As letras exibidas na tela correspondem aos botões do console. A tecla A aciona o botão X e a tecla S aciona Y.
+
+- **Perfil** oferece Sol, Mel, Lua e Pingo. As instalações são compartilhadas. Sol usa os saves e capturas da instalação original. Cada um dos demais guarda preferências, progresso, favoritos, estatísticas e fotos em subpastas p1, p2 ou p3.
+- **Progresso** usa esquerda e direita para trocar o jogo. Cima e baixo percorrem três slots e a cópia automática anterior. No teclado, Z copia o progresso ativo, A restaura a cópia e S arquiva um slot manual na pasta archive do perfil. Confirme cada operação. O jogo precisa ter gravado pelo menos uma vez para haver progresso. O gerenciador não cria um save do estado em RAM.
+- **Galeria** reúne capturas PNG do perfil. Use Z para ampliar e X para voltar. F12 registra o quadro visível. Para capturar o jogo pausado, escolha Capturar tela no menu rápido.
+- **Estatísticas** ordena jogos por tempo de uso. Mostra o tempo por jogo, total do perfil, número de sessões e duração da maior sessão. As sessões anteriores à atualização só contribuem com o tempo que já era registrado.
+- **Sistema** oferece atualização offline e um caminho de recuperação após interrupção. Arquivos de progresso são gravados com cópia anterior. O carregador tenta a cópia caso haja falha de integridade. O gerenciador permite restaurar manualmente. O que ainda não foi salvo pode se perder.
+
+### HOME e suspensão
+
+Esc abre o menu rápido durante a partida. Use cima, baixo e Z para continuar, salvar uma captura do jogo, alternar o monitor, suspender em RAM ou sair. X ou Esc retorna à partida. Na tela suspensa, pressione um botão para voltar ao menu rápido. Mantenha o programa aberto. Fechar o emulador encerra a sessão. Em um loop de jogo sem resposta, segure Esc por mais de dois segundos para solicitar a interrupção da VM.
+
+### Atualizar sem rede
+
+1. Use uma distribuição Windows Doodle compatível e de origem confiável. A edição D precisa do pacote D. Confira a procedência separadamente. O hash detecta corrupção e não autentica o autor.
+2. Coloque o ZIP e o arquivo de texto com o SHA-256 hexadecimal na pasta updates, com os nomes Doodle.zip e Doodle.sha256. Reserve espaço para uma segunda instalação e feche outras instâncias.
+3. Em Sistema, escolha Procurar ou Instalar e confirme. Aguarde a extração. A nova instalação fica em uma subpasta de updates indicada em installed.txt. Em caso de erro consulte updates/error.txt.
+4. Feche a versão atual e abra o novo doodle.exe. A cópia leva os jogos instalados, os saves, as fotos e os diretórios de catálogo ausentes no novo pacote. Projetos do SDK ficam na pasta original. A pasta antiga permanece disponível para retorno. Os dados das duas cópias passam a evoluir separadamente.
+
+## Biblioteca e desempenho
 
 Na biblioteca, Select (Backspace) abre Recentes. Alterne com Favoritos usando esquerda ou direita. Y (S) abre a ficha. Pressione Y novamente para marcar ou desmarcar o favorito. A ficha mostra o tempo acumulado das sessões encerradas normalmente, incluindo carregamento e descontando a pausa do sistema.
 
-Durante uma partida, F3 alterna o monitor de desempenho. F4 ou Start + Select pausa o jogo e o áudio. A retoma e HOME encerra. A pausa mantém o jogo em RAM até você sair. F12 salva o quadro em screenshots/. No DooCraft, vire com esquerda e direita e segure Select com cima ou baixo para inclinar a câmera. Use Select com esquerda ou direita para andar de lado.
+F3 alterna o monitor. F4 ou Start + Select também abre o menu rápido.
 
 O SDK inclui o comando profile e o guia sdk/Desempenho.md. A tecla F3 não limita a taxa de quadros. Os registros de desempenho só são gravados ao iniciar com --profile.
 

@@ -249,7 +249,15 @@ std::vector<ui::Game> Disk::list(bool catalog) {
     return games;
 }
 
-void Disk::install(std::string id) {
+std::string Disk::preview(std::string id, std::string& hash) {
+    require(legalId(id),"ID inválido"); Transaction guard;
+    auto src=store/id;auto snapshot=files(src);string program;
+    hash=SHA256().digest(src/manifest,snapshot.at(manifest),nullptr);
+    verify(src,id,snapshot,&program);
+    require(hash==SHA256().digest(src/manifest,snapshot.at(manifest),nullptr),"Catálogo alterado");
+    return program;
+}
+void Disk::install(std::string id, std::string expected) {
     require(legalId(id), "ID inválido");
     Transaction guard;
     auto src = store / id, dst = installed / id;
@@ -274,6 +282,7 @@ void Disk::install(std::string id) {
         auto actual = files(staged);
         require(actual == snapshot, "Cópia incompleta");
         verify(staged, id, actual);
+        if(!expected.empty())require(expected==SHA256().digest(staged/manifest,actual.at(manifest),nullptr),"Nova edição durante recarga");
         const auto all = usage(), prior = update ? total(files(dst, false)) : 0u;
         require(all >= prior && all - prior <= capacity - incoming, "Capacidade excedida");
         if (update) fs::rename(dst, previous);

@@ -16,7 +16,7 @@
 
 namespace console {
 int channel=-1,freeKb;
-bool debugging=false,monitor=false;
+bool debugging=false,monitor=false,watch=false,debugBreak=false;
 unsigned released,pads;
 string requestGame,active;
 Packet* screen=nullptr;
@@ -62,7 +62,9 @@ void draw(const Draw& c,const string& label){
     screen->put(c);
     if(c.kind==Text||c.kind==Image)screen->s(label);
 }
-bool paused=false;
+bool paused=false,closing=false;
+double gcMs=0,physicsMs=0;
+unsigned liveObjects=0;
 double logicMs=0,drawMs=0,pauseSeconds=0;
 double clockNow(){
     timespec t{}; clock_gettime(CLOCK_MONOTONIC,&t);
@@ -94,9 +96,16 @@ void listAll(){
         dest->swap(items);
     }
 }
+static int zoneDefault;
 void startServices(){
     auto b=rpc(Hello);requestGame=b.s();debugging=b.u();ui::utc=b.get<int64_t>();
-    ui::cfg.offset=int32_t(b.u());
+    ui::cfg.offset=zoneDefault=int32_t(b.u());
+    ui::initDesk();
+    loadPlayer();
+    listAll();
+}
+void loadPlayer(){
+    ui::cfg=ui::Config{};ui::cfg.offset=zoneDefault;ui::loadActivity("");
     auto c=rpc(GetConfig);
     if(!c.bytes.empty()){
         try{
@@ -113,7 +122,6 @@ void startServices(){
             ui::cfg=temp;ui::loadActivity(c.bytes.substr(c.at));
         }catch(...){ui::error="Preferências restauradas";}
     }
-    listAll();
 }
 void present(){
     using namespace ui;
@@ -129,14 +137,15 @@ void present(){
         text(status,18,31,14,0xfff8e3,0,604);
     }
     auto& p=*screen;
+    p.put(physicsMs);p.put(gcMs);p.u(liveObjects);p.u(info.allocations);p.u(info.largestFree);
     p.put(logicMs);p.put(drawMs);p.put(ui::now);p.u(info.used);p.u(info.peak);p.u(freeKb);
     Packet b=rpc(Video,p);p.bytes.clear();
     physical=b.u();pads=b.u();ui::utc=b.get<int64_t>();
     unsigned mapped=physical&(1u<<BTN_HOME);
     for(int i=0;i<NBUTTONS;i++) if(physical&(1u<<cfg.keys[i]))mapped|=1u<<i;
     pressed=mapped&~held;released=held&~mapped;held=mapped;
-    monitor=b.u();paused=b.u();
-    if(b.u()) {if(active.empty()) {rpc(Quit);reboot(RB_AUTOBOOT);} else ui::held|=(1u<<BTN_HOME);}
+    monitor=b.u();paused=b.u();watch=b.u();debugBreak=b.u();
+    if(b.u()) {if(active.empty()) {rpc(Quit);reboot(RB_AUTOBOOT);} else {ui::held|=(1u<<BTN_HOME);paused=false;closing=true;}}
 }
 static void* gameThread(void*) {
     int result=0;
@@ -144,6 +153,7 @@ static void* gameThread(void*) {
         ram::Scope on;
         Packet frame;screen=&frame;
         runDoo();
+    }catch(const HomeRequested&){result=0;
     }catch(const std::exception& e){
         ram::Scope off;
         auto info=ram::stats();
@@ -178,6 +188,7 @@ void runGame(const string& id){
     Packet msg;msg.u(status);double idle=rpc(Leave,msg).get<double>();
     if(!status)ui::recordPlay(id,max(0.,clockNow()-started-idle));
     active.clear();
+    if(status!=0)ui::initDesk();
     if(status!=0)ui::error=WIFEXITED(status)&&WEXITSTATUS(status)==32?"RAM  •  32 MiB":ui::cfg.english?"Game interrupted":"Jogo interrompido";
     ui::pressed=0;ui::held=(1u<<NBUTTONS)-1;tick();
     mem("home");
@@ -222,7 +233,7 @@ bool removeGame(string id){return update(Uninstall,id);}
 int main(){
     using namespace console;
     setvbuf(stdout,nullptr,_IONBF,0);
-    utsname sys{};uname(&sys);printf("Doodle 0.4 %s %s %s PID=%d\n",sys.sysname,sys.release,sys.machine,getpid());
+    utsname sys{};uname(&sys);printf("Doodle 0.5 %s %s %s PID=%d\n",sys.sysname,sys.release,sys.machine,getpid());
     try {
         if(doodle_devices()!=0)throw runtime_error(strerror(errno));
         // sysfs can publish dev_t while virtio_console is still registering the port.

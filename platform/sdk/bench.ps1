@@ -14,7 +14,7 @@ try {
     Copy-Item -LiteralPath $game -Destination "$temp/catalog" -Recurse
     @('331 4096 -','335 0 -') | Set-Content "$temp/bench.txt" -Encoding Ascii
     $p=Start-Process -FilePath "$temp/doodle.exe" -ArgumentList "--launch $GameId --profile --script bench.txt" -WindowStyle Hidden -Wait -PassThru
-    foreach($file in 'performance.csv','console.log','boot.log','failure.log'){
+    foreach($file in 'performance.csv','performance.json','console.log','boot.log','failure.log'){
         if(Test-Path -LiteralPath "$temp/$file"){Copy-Item -LiteralPath "$temp/$file" $folder}
     }
     $rows=@(Import-Csv "$folder/performance.csv" | Where-Object {[int]$_.frame -ge 251 -and [int]$_.frame -le 330 -and $_.game -eq $GameId})

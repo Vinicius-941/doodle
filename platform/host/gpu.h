@@ -16,6 +16,8 @@ public:
     void draw(const bus::Draw& command, const std::string& label);
     Value three(const std::string& name, std::vector<Value>& args);
     double measure(const std::string& label, double size);
+    void freeze();
+    void snapshot(const std::string& path);
     void present(const std::string& capturePng);
     unsigned triangles() const;
     void reset();

@@ -1,0 +1,220 @@
+std::tm localTime();
+string timeOfDay(const std::tm&);
+string date(const std::tm&);
+bool dock=false,confirm=false,full=false,ready=false,interrupted=false;
+int tab=0,who=0,slot=1,op=0;
+unsigned liveSize=0,slotSize=0;
+std::vector<string> items;
+string note;
+double noteUntil=0;
+string player(int n){
+    const char* names[]={tr("Sol","Sun"),tr("Mel","Honey"),tr("Lua","Moon"),tr("Pingo","Pip")};
+    return names[n];
+}
+string tabName(int i){
+    const char* names[]={tr("Perfil","Profile"),tr("Progresso","Saves"),tr("Galeria","Gallery"),tr("Estatísticas","Statistics"),tr("Sistema","System")};
+    return names[i];
+}
+bus::Packet request(unsigned cmd,string id=""){
+    bus::Packet p;p.u(cmd);p.s(id);p.u(slot);
+    return console::rpc(bus::DeskOp,p);
+}
+void toast(string n){note=n;noteUntil=now+2.2;}
+void fetch(){
+    auto data=request(0);who=data.u();interrupted=data.u();
+}
+void badge(int x,int y,int n,int side){
+    int fills[]={0xffd234,0xffb568,0xaab9ff,0xa5dfca};
+    pill(x-side/2,y-side/2,side,side,side/2,fills[n]);
+    image("firmware/doodle.png",x,y,side*.84,side*.84);
+}
+void glyph(int i,int x,int y,int ink,int bg){
+    if(!i){badge(x,y,who,30);return;}
+    if(i==1){
+        pill(x-11,y-11,22,22,5,ink);rect(x-6,y-11,12,7,bg);rect(x+1,y-10,3,5,ink);
+        pill(x-7,y,14,9,2,bg);rect(x-4,y+3,8,2,ink);
+    }else if(i==2){
+        pill(x-13,y-9,26,19,5,ink);pill(x-6,y-12,12,6,2,ink);
+        pill(x-6,y-6,12,12,6,bg);pill(x-3,y-3,6,6,3,ink);
+    }else if(i==3){
+        for(int j=-1;j<=1;j++)pill(x+j*9-3,y-5-j*5,6,15+j*5,3,ink);
+    }else{
+        pill(x-12,y-12,24,24,12,ink);pill(x-9,y-9,18,18,9,bg);
+        rect(x-1,y-5,3,11,ink);for(int j=0;j<5;j++)rect(x-j,y-6+j,2*j+2,1,ink);
+    }
+}
+void homeTop(){
+    wash(0,275,c.shade,c.paper);
+    pill(-125,-265,480,480,240,c.accent,.18);
+    pill(442,-186,370,370,185,c.accent,.16);
+    pill(479,-149,296,296,148,c.paper,.56);
+    badge(37,27,who,36);
+    text(player(who),65,13,size(18,21),c.ink,0,133);
+    text("doodle",320,6,size(26,29),c.ink);
+    auto t=timeOfDay(localTime());t.erase(5,3);
+    text(t,614,12,size(19,22),c.ink,2,145);
+}
+void homeBottom(string name,int focused,int count){
+    text(name,320,237,size(24,28),c.ink,1,546);
+    int n=std::min(count,9),first=std::clamp(focused-n/2,0,count-n),x=320-(n*11+11)/2;
+    for(int i=0;i<n;++i){bool sel=i+first==focused;int w=sel?17:6;
+        pill(x,275,w,6,3,sel?c.ink:c.detail,sel?1:.26);x+=w+5;}
+    pill(16,297,608,53,25,c.shade);
+    for(int i=0;i<5;i++){
+        bool on=dock&&i==tab;int mid=78+121*i;
+        if(on)pill(mid-58,300,116,47,22,c.selected);
+        int ink=on?c.onSelected:c.ink;
+        glyph(i,mid-39,323,ink,on?c.selected:c.shade);
+        text(tabName(i),mid+15,311,size(16,19),ink,1,77);
+    }
+}
+void listFiles(int cmd){
+    items.clear();auto d=request(cmd);
+    while(d.at<d.bytes.size())items.push_back(d.s());
+}
+void sizes(){
+    if(items.empty())return;
+    auto b=request(7,items[s.row]);liveSize=b.u();slotSize=b.u();
+}
+void openTab(){
+    confirm=full=false;slot=1;items.clear();note.clear();page(Page::Hub);
+    if(tab==0)s.row=who;
+    if(tab==1){listFiles(6);for(auto& g:library)if(std::find(items.begin(),items.end(),g.id)==items.end())items.push_back(g.id);sizes();}
+    if(tab==2)listFiles(2);
+    if(tab==3){
+        for(auto& e:usage)if(e.second.order)items.push_back(e.first);
+        std::stable_sort(items.begin(),items.end(),[](const string& a,const string& b){return usage.at(a).milliseconds>usage.at(b).milliseconds;});
+    }
+    if(tab==4)ready=request(3).u();
+}
+void dockInput(int dx,int dy){
+    if(!dock){dock=true;click();return;}
+    if(dy||down(BTN_B)||down(BTN_START)){dock=false;click();return;}
+    if(dx){tab=wrap(tab+dx,5);click();}
+    if(down(BTN_A)){try{openTab();accept();}catch(const std::exception& e){error=e.what();page(Page::Home);}}
+}
+string actionLabel(int cmd){
+    if(cmd==8)return tr("Copiar progresso para o slot?","Copy progress to this slot?");
+    if(cmd==9)return tr("Substituir o progresso atual?","Replace current progress?");
+    if(cmd==10)return tr("Arquivar esta cópia?","Archive this copy?");
+    return tr("Instalar a atualização local?","Install local update?");
+}
+void hubInput(int dx,int dy){
+    try{
+        if(down(BTN_B)){
+            if(confirm)confirm=false;else if(full)full=false;else page(Page::Home);
+            return;
+        }
+        if(confirm){
+            if(down(BTN_A)){
+                confirm=false;
+                if(tab==4){request(4);ready=false;full=true;}
+                else {request(op,items.at(s.row));sizes();toast(tr("Progresso atualizado","Progress updated"));}
+                accept();
+            }
+            return;
+        }
+        if(tab==0){
+            if(dx||dy){s.row=wrap(s.row+dx+dy,4);click();}
+            if(down(BTN_A)){
+                request(1,std::to_string(s.row));fetch();console::loadPlayer();s.waitRelease=true;
+                page(Page::Home);dock=false;accept();
+                if(interrupted){tab=4;openTab();}
+            }
+            return;
+        }
+        if(tab==4){
+            if(down(BTN_X)&&interrupted){request(5);fetch();tab=1;openTab();return;}
+            if(down(BTN_A)){
+                if(interrupted){request(5);fetch();return;}
+                ready=request(3).u();if(ready){op=4;confirm=true;}else toast(tr("Nenhum pacote encontrado","No package found"));
+            }
+            return;
+        }
+        if(items.empty())return;
+        int step=tab==1?dx:dx+dy;
+        if(step){s.row=wrap(s.row+step,int(items.size()));click();if(tab==1)sizes();}
+        if(tab==1){
+            if(dy){slot=wrap(slot+dy,4);sizes();click();}
+            op=down(BTN_A)&&slot&&liveSize?8:down(BTN_X)&&slotSize?9:down(BTN_Y)&&slot&&slotSize?10:0;
+            confirm=op!=0;
+        }
+        if(tab==2&&down(BTN_A))full=!full;
+        if(tab==3&&down(BTN_A)&&findGame(library,items[s.row]))launch(items[s.row]);
+    }catch(const std::exception& e){error=e.what();confirm=false;}
+}
+void hubDraw(){
+    if(tab==2&&full&&!items.empty()){clear(0x20180f);image(items[s.row],320,180,640,360);return;}
+    const char* symbols[]={"game-controller","game-controller","image","clock","gear"};
+    string right=items.empty()?player(who):std::to_string(s.row+1)+"   /   "+std::to_string(items.size());
+    header(symbols[tab],tabName(tab),right);
+    if(confirm){
+        text(actionLabel(op),320,104,size(25,29),c.ink,1,580);
+        text(op==4?tr("Use somente um ZIP de origem confiável.","Only use a trusted ZIP."):tr("A versão anterior fica guardada.","The previous version is kept."),320,162,size(18,22),c.detail,1,574);
+        if(op==4)text(tr("A cópia atual permanece nesta pasta.","This installation stays here."),320,198,17,c.detail);
+        key(104,275,"A",tr("Confirmar","Confirm"),180);key(385,275,"B",tr("Cancelar","Cancel"),192);return;
+    }
+    key(488,316,"B",tr("Voltar","Back"),136);
+    if(tab==0){
+        text(tr("Quem vai jogar?","Who's playing?"),320,75,size(23,27),c.ink);
+        for(int i=0;i<4;i++){
+            int x=107+142*i;
+            pill(x-62,126,124,142,24,s.row==i?c.selected:c.shade);
+            badge(x,179,i,70);
+            text(player(i),x,218,size(21,24),s.row==i?c.onSelected:c.ink);
+            if(i==who)pill(x-14,253,28,5,3,s.row==i?c.onSelected:c.ink);
+        }
+        key(32,316,"A",tr("Usar perfil","Use profile"),200);
+    }else if(tab==4){
+        image("firmware/doodle.png",106,166,125,125);
+        string title=interrupted?tr("Sessão interrompida","Session interrupted"):full?tr("Cópia instalada","Copy installed"):tr("Atualização local","Local update");
+        text(title,192,92,size(25,29),c.ink,0,421);
+        auto line=[](string v,int y){text(v,192,y,size(17,20),c.detail,0,419);};
+        if(interrupted){
+            line(tr("A partida anterior terminou antes de sair.","The last session ended unexpectedly."),143);
+            line(tr("Confira o progresso antes de continuar.","Check your saves before continuing."),175);
+            key(215,316,"X",tr("Ver progresso","Open saves"),230);
+        }else if(full){
+            line(tr("Abra a nova pasta dentro de updates.","Open the new folder inside updates."),143);
+            line(tr("O caminho está em installed.txt.","See installed.txt for the path."),175);
+        }else{
+            line("Doodle 0.5   /   Windows",140);
+            line(tr("Coloque na pasta updates os arquivos","Put these files in the updates folder"),178);
+            line("Doodle.zip   +   Doodle.sha256",209);
+        }
+        if(!full)key(32,316,"A",interrupted?tr("Entendi","Dismiss"):ready?tr("Instalar","Install"):tr("Procurar","Check"),177);
+    }else if(items.empty()){
+        image(icon(symbols[tab]),320,137,75,75);
+        text(tab==2?tr("F12 captura a tela","Press F12 to capture"):tr("Jogue para começar","Play to get started"),320,213,size(23,28),c.ink);
+    }else if(tab==2){
+        auto file=items[s.row];pill(119,65,402,229,14,c.shade);image(file,320,179,390,219);
+        text("<",65,151,36,c.detail);text(">",575,151,36,c.detail);
+        key(32,316,"A",tr("Tela cheia","Full screen"),190);
+    }else{
+        string id=items[s.row];auto g=findGame(library,id);if(!g)g=findGame(catalog,id);
+        text("<",39,72,24,c.detail);text(">",601,72,24,c.detail);
+        text(g?title(*g):id,320,71,size(23,27),c.ink,1,490);
+        pill(28,123,251,144,17,c.shade);
+        image(g?cover(*g,!findGame(library,id)):"firmware/doodle.png",153,195,238,134);
+        if(tab==1){
+            text(tr("Em uso","Active"),304,128,18,c.detail,0,128);
+            text(liveSize?bytes(liveSize):"—",596,128,18,c.ink,2,144);
+            pill(293,170,316,73,17,c.selected);
+            text(slot?"Slot "+std::to_string(slot):tr("Automático","Automatic"),310,181,size(20,24),c.onSelected,0,165);
+            text(slotSize?bytes(slotSize):tr("Vazio","Empty"),591,182,18,c.onSelected,2,112);
+            text(tr("Cima / baixo troca o slot","Up / down changes slot"),310,211,16,c.onSelected,0,275);
+            if(slot&&liveSize)key(28,316,"A",tr("Copiar","Copy"),135);
+            if(slotSize)key(167,316,"X",tr("Restaurar","Restore"),157);
+            if(slot&&slotSize)key(330,316,"Y",tr("Arquivar","Archive"),145);
+        }else{
+            auto& u=usage.at(id);uint64_t total=0;for(auto& e:usage)total+=e.second.milliseconds;
+            text(duration(u.milliseconds),307,117,size(30,34),c.ink,0,298);
+            pill(307,170,291,10,5,c.shade);
+            if(total)pill(307,170,std::max(10.,291.*u.milliseconds/total),10,5,c.accent);
+            text(std::to_string(u.sessions)+tr(" sessões   ·   Maior  "," sessions   ·   Best  ")+duration(u.longest),307,196,size(17,20),c.detail,0,298);
+            text(tr("Total do perfil   ","Profile total   ")+duration(total),307,232,size(17,20),c.detail,0,298);
+            if(findGame(library,id))key(32,316,"A",tr("Jogar","Play"),185);
+        }
+    }
+    if(now<noteUntil&&!note.empty()){pill(124,261,392,43,21,c.ink);text(note,320,268,18,c.paper,1,365);}
+}

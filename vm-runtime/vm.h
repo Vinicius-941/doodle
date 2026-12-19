@@ -105,6 +105,10 @@ public:
     using Prompt = std::function<DebugCommand(const DebugSnapshot&, Debugger&)>;
     bool enabled = false;
     bool pauseOnStart = false;
+    int stopDepth=-1;
+    std::vector<std::string> frames;
+    std::map<std::pair<std::string,int>,std::string> conditions;
+    static std::string evaluate(const DebugSnapshot& f,const std::string& expression);
     Prompt prompt;
 
     void addBreakpoint(const std::string& file, int line) { breakpoints.emplace(file, line); }
@@ -122,9 +126,22 @@ private:
 
 using NativeFn = std::function<Value(Instance& self, std::vector<Value>& args)>;
 
+struct DTask {
+    std::weak_ptr<Instance> owner;
+    std::string name,event;
+    std::vector<Value> locals,stack;
+    size_t pc=0;double due=0;bool sleeping=false;
+};
 class VM {
 public:
+    std::function<void()> pollBreak;
+    unsigned pollCounter=0;
     Debugger debugger;
+    void advanceTasks(double now);
+    std::vector<std::pair<std::weak_ptr<Instance>,std::weak_ptr<Instance>>> contacts;
+    size_t collectCycles();
+    bool pendingTasks()const{return !tasks.empty();}
+    Value invokeD(const Value& fn,std::vector<Value> args);
     std::unordered_map<std::string, int> nativeIndex;  // "input.pressed" -> slot in natives
     std::vector<NativeFn> natives;
     std::unordered_map<std::string, Value> constants;  // "Button.A" -> 4, inlined at compile time
@@ -140,6 +157,13 @@ public:
 
 private:
     int depth = 0;
+    void installD();
+    void track(const Value&);
+    DTask* currentTask=nullptr;
+    unsigned lastTask=0;double taskTime=0;
+    std::map<unsigned,std::shared_ptr<DTask>> tasks;
+    std::map<const void*,std::weak_ptr<Array>> arrays;
+    std::map<const void*,std::weak_ptr<Struct>> records;
     Value run(Instance& self, const Function& f, std::vector<Value> locals);
 };
 

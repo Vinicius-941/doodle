@@ -8,7 +8,8 @@ public:
     Disk();
     std::vector<ui::Game> list(bool catalog);
     uint32_t used();
-    void install(std::string id);
+    std::string preview(std::string id, std::string& hash);
+    void install(std::string id, std::string expected={});
     void remove(std::string id);
     std::string launch(std::string id);
 };

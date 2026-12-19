@@ -102,6 +102,7 @@ struct Target {
         removeDepth(1,&depth);
         remove(1,&framebuffer);
     }
+    Surface frozen{nullptr,SDL_FreeSurface};
     void capture(const std::string& path) {
         std::vector<uint8_t> pixels(width*height*4);
         glPixelStorei(GL_PACK_ALIGNMENT,1);
@@ -114,6 +115,7 @@ struct Target {
             std::memcpy(p,&pixels[(height-1-y)*width*4],width*4);
             for (int x=3; x<width*4; x+=4) p[x] = 255;
         }
+        if(path.empty()){frozen=std::move(out);return;}
         auto parent = std::filesystem::u8path(path).parent_path();
         if (!parent.empty()) std::filesystem::create_directories(parent);
         if (IMG_SavePNG(out.get(),path.c_str())) throw std::runtime_error(IMG_GetError());
@@ -210,6 +212,11 @@ struct GPU::Impl {
         return {rw ? IMG_Load_RW(rw,1) : nullptr,SDL_FreeSurface};
     }
     Texture& image(const std::string& path) {
+        if(context().isFirmware()&&path.rfind("screenshots/",0)==0){
+            for(auto it=assets.begin();it!=assets.end();){
+                if(it->first.find("/screenshots/")!=std::string::npos&&it->first!=context().saveNamespace()+"/"+path)it=assets.erase(it);else ++it;
+            }
+        }
         const std::string key = context().saveNamespace()+"/"+path;
         auto [it, fresh] = assets.try_emplace(key);
         if (fresh) {
@@ -318,6 +325,16 @@ void GPU::draw(const bus::Draw& c,const std::string& label) {
     case bus::Clear:
         glClearColor(((c.color>>16)&255)/255.f,((c.color>>8)&255)/255.f,(c.color&255)/255.f,1);
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT); break;
+    case bus::Round:{
+        const float r=std::min({float(c.other),float(w*.5),float(h*.5)});
+        color(c.color,c.alpha);glBegin(GL_TRIANGLE_FAN);
+        glVertex2f(x+w*.5,y+h*.5);
+        for(int corner=0;corner<4;++corner){
+            float cx=x+((corner==0||corner==3)?w-r:r),cy=y+(corner<2?h-r:r);
+            for(int k=0;k<=16;++k){double a=(corner+k/16.)*1.57079632679;
+                glVertex2f(cx+r*std::cos(a),cy+r*std::sin(a));}
+        }
+        glVertex2f(x+w,y+h-r);glEnd();break;}
     case bus::Gradient:
     case bus::Rect:
         color(c.color,c.alpha); glBegin(GL_QUADS);
@@ -352,6 +369,14 @@ void GPU::draw(const bus::Draw& c,const std::string& label) {
     }
 }
 
+void GPU::freeze(){
+    auto& t=impl->target;t.bind(GL_FRAMEBUFFER,t.framebuffer);
+    try{t.capture("");}catch(...){t.frozen.reset();}
+    t.bind(GL_FRAMEBUFFER,0);
+}
+void GPU::snapshot(const std::string& path){
+    if(!impl->target.frozen||IMG_SavePNG(impl->target.frozen.get(),path.c_str()))throw std::runtime_error("PNG");
+}
 void GPU::present(const std::string& capturePng) {
     impl->renderer->canvas.endFrame();
     if (!capturePng.empty()) impl->target.capture(capturePng);

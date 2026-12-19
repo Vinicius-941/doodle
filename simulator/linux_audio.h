@@ -4,6 +4,8 @@
 #include "../sdk/wav.h"
 #include <SDL.h>
 #include <mutex>
+#include <fstream>
+#include <array>
 #include <unordered_map>
 
 // SDL callback mixer for short PCM WAV files and synthesized tones.
@@ -11,6 +13,10 @@ class LinuxAudio final : public doodle::platform::Audio {
 public:
     explicit LinuxAudio(doodle::platform::Resources& resources);
     ~LinuxAudio() override;
+    void startMusic(std::ifstream input,float volume,bool loop);
+    void fadeMusic(float volume,float seconds);
+    void stopMusic();
+    void pumpMusic();
     void pause(bool on){if(device)SDL_PauseAudioDevice(device,on?1:0);}
     int submit(const doodle::platform::AudioEvent& event) override;
 private:
@@ -24,4 +30,9 @@ private:
     std::unordered_map<int,Voice> voices;
     int nextId=1;
     float master=0.8f;
+    std::ifstream music;
+    std::array<float,32768> ring{};
+    unsigned front=0,queued=0;
+    float level=0,target=0,increment=0;
+    bool repeat=false;
 };

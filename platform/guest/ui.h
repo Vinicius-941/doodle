@@ -37,5 +37,7 @@ void recordPlay(const string& id,double seconds);
 void launch(string id);
 bool install(string id);
 bool removeGame(string id);
+bool quickMenu();
+void initDesk();
 void frame(); // guest UI renders one frame, implemented by UI agent
 }

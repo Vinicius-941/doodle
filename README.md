@@ -1,4 +1,8 @@
-## Doodle 0.4.0 para Windows x64
+## Doodle 0.5.0 para Windows x64
+
+A tela inicial reúne perfis, progresso, galeria, estatísticas e atualização local. Pressione baixo para acessar os atalhos e Esc durante o jogo para abrir o menu rápido. A suspensão dura enquanto o console estiver aberto.
+
+[Guia do sistema](platform/LEIA-ME.md) · [SDK Doo](platform/sdk/Doo05.md) · [Referência](platform/sdk/Referencia05.md) · [Cobertura e limitações](PROGRESSO-0.5.md)
 
 - **U** inclui o console, Linux, biblioteca e loja local. Extraia a pasta inteira em um local gravável e abra **doodle.exe**.
 - **D** inclui o mesmo console e o SDK de terminal com compilador, depurador, empacotador e modelos 2D e 3D. Execute `.\doo.cmd help` na pasta extraída.

@@ -244,7 +244,7 @@ std::vector<std::shared_ptr<ObjectDef>> loadBytecode(const std::string& data, co
         // instrução, e termina num RET ou JMP (senão a VM andaria para fora do código)
         for (auto& f : d.funcs) {
             std::string onde = d.name + "." + f.name + ": ";
-            if (f.arity < 0 || f.nlocals < f.arity) r.falha(onde + "locais inválidos");
+            if (f.arity < 0 || f.nlocals > 65535 || f.nlocals < f.arity) r.falha(onde + "locais inválidos");
             if (f.lines.size() != f.code.size()) r.falha(onde + "tabela de linhas não bate com o código");
             if (f.code.empty()) r.falha(onde + "função vazia");
             std::vector<bool> inicio(f.code.size(), false);
@@ -266,16 +266,46 @@ std::vector<std::shared_ptr<ObjectDef>> loadBytecode(const std::string& data, co
                 case OP_GET_LOCAL: case OP_SET_LOCAL: ok = dentro(a, size_t(f.nlocals)); break;
                 case OP_GET_FIELD: case OP_SET_FIELD: ok = dentro(a, d.fields.size()); break;
                 case OP_JMP: case OP_JF: case OP_JT: case OP_WITH_SELF: ok = dentro(a, f.code.size()) && inicio[a]; break;
-                case OP_CALL: ok = dentro(a, d.funcs.size()) && b >= 0; break;
+                case OP_CALL: ok = dentro(a,d.funcs.size()) && b>=0 && b==d.funcs[a].arity; break;
                 case OP_NATIVE:
-                    ok = dentro(a, nativa.size()) && b >= 0;
+                    ok = dentro(a, nativa.size()) && b >= 0 && b<=65535;
                     if (ok) f.code[pc + 1] = nativa[a];  // posição na tabela do arquivo -> índice desta VM
                     break;
-                case OP_ARRAY: case OP_STRUCT: ok = a >= 0; break;
+                case OP_ARRAY: case OP_STRUCT: ok = a>=0 && a<=1048576; break;
                 case OP_GET_MEMBER: case OP_SET_MEMBER: ok = texto(a); break;
-                case OP_INVOKE: ok = texto(a) && b >= 0; break;
+                case OP_INVOKE: ok = texto(a) && b >= 0 && b<=65535; break;
                 }
                 if (!ok) r.falha(onde + "operando inválido na posição " + std::to_string(pc));
+            }
+            // All paths arriving at an instruction must agree on operand depth.
+            std::vector<int> heights(f.code.size(),-1);
+            std::vector<size_t> pending;
+            auto edge=[&](size_t target,int height){
+                if(target>=f.code.size()||height<0||height>1048576)r.falha(onde+"pilha inválida");
+                if(heights[target]==-1){heights[target]=height;pending.push_back(target);}
+                else if(heights[target]!=height)r.falha(onde+"pilhas incompatíveis");
+            };
+            edge(0,0);
+            while(!pending.empty()){
+                size_t pc=pending.back();pending.pop_back();
+                int op=f.code[pc],need=0,push=1;
+                switch(op){
+                    case OP_RET:case OP_POP:case OP_SET_LOCAL:case OP_SET_FIELD:case OP_WITH_SELF:
+                    case OP_JF:case OP_JT:need=1;push=0;break;
+                    case OP_JMP:case OP_WITH_RESTORE:push=0;break;
+                    case OP_DUP:need=1;push=2;break;
+                    case OP_NEG:case OP_NOT:case OP_GET_MEMBER:need=1;break;
+                    case OP_ADD:case OP_SUB:case OP_MUL:case OP_DIV:case OP_MOD:case OP_INDEX:case OP_SET_MEMBER:
+                    case OP_EQ:case OP_NE:case OP_LT:case OP_LE:case OP_GT:case OP_GE:need=2;break;
+                    case OP_SET_INDEX:need=3;push=0;break;
+                    case OP_ARRAY:need=f.code[pc+1];break;
+                    case OP_STRUCT:need=2*f.code[pc+1];break;
+                    case OP_CALL:case OP_NATIVE:case OP_INVOKE:need=f.code[pc+2]+int(op==OP_INVOKE);break;
+                }
+                if(heights[pc]<need)r.falha(onde+"pilha insuficiente");
+                int height=heights[pc]-need+push;
+                if(op==OP_JF||op==OP_JT||op==OP_JMP||op==OP_WITH_SELF)edge(f.code[pc+1],height);
+                if(op!=OP_RET&&op!=OP_JMP)edge(pc+1+operandos(op),height);
             }
         }
     }

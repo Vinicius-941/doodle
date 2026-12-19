@@ -275,6 +275,27 @@ void registerStdlib(VM& vm) {
     });
 
     // --- arrays: começam em 0, como na GML ---
+    vm.addNative("range",[](Instance&,std::vector<Value>& a){
+        if(a.empty()||a.size()>3)throw std::runtime_error("range(fim) ou range(início, fim, passo)");
+        double x=a.size()==1?0:std::get<double>(a[0]),end=std::get<double>(a[a.size()==1?0:1]),step=a.size()==3?std::get<double>(a[2]):1;
+        if(!std::isfinite(x)||!std::isfinite(end)||!std::isfinite(step)||step==0)throw std::runtime_error("range: limites ou passo inválidos");
+        auto result=std::make_shared<Array>();
+        for(;step>0?x<end:x>end;x+=step){
+            if(result->size()>=262144||x+step==x)throw std::runtime_error("range excede 262144 elementos ou não avança");
+            result->emplace_back(x);
+        }
+        return Value(result);
+    });
+    vm.addNative("assert",[](Instance&,std::vector<Value>& a){
+        if(a.empty()||!std::get<bool>(a[0]))throw std::runtime_error(a.size()>1?toString(a[1]):"assert falhou");
+        return Value(true);
+    });
+    vm.addNative("bytes_length",[](Instance&,std::vector<Value>& a){return Value(double(std::get<std::string>(a.at(0)).size()));});
+    vm.addNative("array_contains",[](Instance&,std::vector<Value>& a){
+        auto p=argArray(a,0,"array_contains");
+        for(auto& v:*p)if(static_cast<ValueBase&>(v)==static_cast<ValueBase&>(a.at(1)))return Value(true);
+        return Value(false);
+    });
     vm.addNative("array_sum", [](Instance&, std::vector<Value>& a) {
         auto& values = *argArray(a, 0, "array_sum");
         double total = 0;

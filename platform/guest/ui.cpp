@@ -1,5 +1,6 @@
 // Graphical shell. All navigation and calendar state live in the Linux guest.
-#include "ui.h"
+#include "runtime.h"
+#include <unistd.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -9,9 +10,9 @@
 
 namespace ui {
 namespace {
-enum class Page { Home, Store, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity };
+enum class Page { Home, Store, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity, Hub };
 struct Usage {
-    uint64_t milliseconds=0, order=0;
+    uint64_t milliseconds=0, order=0, sessions=0, longest=0;
     bool favorite=false;
 };
 std::map<string,Usage> usage;
@@ -50,7 +51,7 @@ Colors colors() {
     case 1: return {0xfffdf4,0x162c55,0x234672,0xffcd36,0xffedac,0xffd952,0x142955};
     case 2: return {0xfafdff,0x163052,0x325278,0xffc349,0xdbe7f6,0xffd671,0x162e4b};
     case 3: return {0xfffdf9,0x4b2426,0x69363b,0xfa9873,0xfee5d7,0xffb299,0x421d22};
-    default:return {0xfffbec,0x513205,0x77521b,0xffc92a,0xffefbb,0xffdc62,0x4c3004};
+    default:return {0xfffdf6,0x382510,0x755123,0xffc321,0xffefc0,0xffd24a,0x382510};
     }
 }
 Colors c{};
@@ -78,14 +79,14 @@ void page(Page next, int row=0) {
 
 // Round only the outer corners of keycaps and focus marks. Covers keep their
 // native aspect ratio; all text is measured and drawn by the same renderer.
+void pill(double x,double y,double w,double h,int r,int rgb,double opacity=1){
+    bus::Draw d{bus::Round};d.x=x;d.y=y;d.w=w;d.h=h;d.other=r;d.color=rgb;d.alpha=opacity;console::draw(d);
+}
+void wash(int y,int h,int from,int to){
+    bus::Draw d{bus::Gradient};d.y=y;d.w=640;d.h=h;d.color=from;d.other=to;console::draw(d);
+}
 void tile(int x, int y, int w, int h, int rgb, double opacity=1) {
-    rect(x+5,y,w-10,1,rgb,opacity);
-    rect(x+2,y+1,w-4,2,rgb,opacity);
-    rect(x+1,y+3,w-2,2,rgb,opacity);
-    rect(x,y+5,w,h-10,rgb,opacity);
-    rect(x+1,y+h-5,w-2,2,rgb,opacity);
-    rect(x+2,y+h-3,w-4,2,rgb,opacity);
-    rect(x+5,y+h-1,w-10,1,rgb,opacity);
+    pill(x,y,w,h,10,rgb,opacity);
 }
 void key(int x, int y, string letter, string label, int width) {
     const int h = size(24,28);
@@ -94,7 +95,8 @@ void key(int x, int y, string letter, string label, int width) {
     text(label,x+h+8,y-1,size(17,20),c.ink,0,width-h-8);
 }
 void header(const char* symbol, string name, string right={}) {
-    image(icon(symbol),46,34,34,34);
+    wash(0,66,c.shade,c.paper);pill(24,11,44,44,18,0xffffff);
+    image(icon(symbol),46,33,29,29);
     text(name,76,size(13,10),size(27,31),c.ink,0,right.empty()?536:292);
     if (!right.empty()) text(right,610,21,size(16,19),c.detail,2,232);
 }
@@ -180,6 +182,7 @@ void carouselInput(bool shop, int horizontal) {
         else page(Page::Store);
     }
 }
+#include "desk.inc"
 void carousel(bool shop) {
     const int games = int(library.size());
     const int count = shop ? int(catalog.size()) : games+2;
@@ -187,9 +190,10 @@ void carousel(bool shop) {
         constexpr uint32_t capacity = 2048000000u;
         const uint32_t used = std::min(storageUsed,capacity);
         header("storefront",tr("Loja","Store"),bytes(capacity-used)+tr(" livres"," free"));
-        rect(30,65,580,4,c.shade);
-        if (used) rect(30,65,std::max(1.,580.*used/capacity),4,c.accent);
-        text(bytes(used)+tr(" usados de 2048 MB"," used of 2048 MB"),31,73,size(15,18),c.detail,0,565);
+        pill(347,53,263,6,3,c.shade);
+        if(used)pill(347,53,std::max(6.,263.*used/capacity),6,3,c.accent);
+        pill(31,63,168,28,14,c.shade);
+        text(tr("Catálogo local","Local catalog"),115,65,size(16,18),c.detail,1,152);
         if (!count) {
             image(icon("storefront"),320,178,88,88);
             text(tr("Catálogo vazio","Empty catalog"),320,235,size(24,29),c.ink);
@@ -197,13 +201,14 @@ void carousel(bool shop) {
             return;
         }
     }
+    if(!shop)homeTop();
     const int selected = wrap(shop ? s.store : s.home,count);
     if (cfg.reduce || std::abs(selected-s.visual)<.002) s.visual=selected;
     else s.visual += (selected-s.visual)*(1-std::exp(-16.*std::clamp(dt,.001,.2)));
     const int nearest = int(std::floor(s.visual+.5));
     const int focused = wrap(nearest,count);
-    const int centerY = shop ? 168 : 147;
-    const double distance = shop ? 241. : 294.;
+    const int centerY = shop ? 168 : 145;
+    const double distance = shop ? 230. : 251.;
     // Draw the focus last so it remains legible during a rapid reversal.
     for (int delta : {-2,2,-1,1,0}) {
         if (count == 1 && delta) continue;
@@ -214,23 +219,25 @@ void carousel(bool shop) {
         double k = std::max(0.,1.-std::abs(shift));
         k = k*k*(3-2*k);
         const double alpha = (cfg.contrast?.61:.42)+(cfg.contrast?.39:.58)*k;
-        const int width = int(std::lround(shop ? 144+76*k : 198+122*k));
-        const int height = int(std::lround(width*.55));
+        const int width = int(std::lround(shop ? 132+86*k : 166+128*k));
+        const int height = int(std::lround(width*.5625));
+        const int l=x-width/2, t=centerY-height/2;
+        pill(l-7,t-2,width+14,height+14,16,c.ink,alpha*.13);
+        pill(l-8,t-8,width+16,height+16,17,c.accent,alpha*k*(dock&&!shop?.18:1));
+        pill(l-5,t-5,width+10,height+10,14,0xffffff,alpha);
         if (shop || index<games) {
             const Game& g = (shop ? catalog : library)[index];
-            const int left=x-width/2, top=centerY-height/2;
-            tile(left-6,top-2,width+12,height+13,c.ink,alpha*.11);
-            tile(left-6,top-6,width+12,height+12,0xffffff,alpha);
             image(cover(g,shop),x,centerY,width,height,alpha);
         } else {
-            const int side=height+7;
+            const int side=int(height*.66);pill(x-height*.43,centerY-height*.43,height*.86,height*.86,height/2,c.shade,alpha);
             image(icon(index==games?"gear":"storefront"),x,centerY,side,side,alpha);
         }
     }
     const string name = shop ? title(catalog[focused]) :
         focused<games ? title(library[focused]) : focused==games ?
         tr("Configurações","Settings") : tr("Loja","Store");
-    text(name,320,shop?235:264,shop?size(23,27):size(29,34),c.ink,1,577);
+    if(shop)text(name,320,239,size(23,27),c.ink,1,565);
+    else homeBottom(name,focused,count);
     if (shop) {
         const auto& g = catalog[focused];
         text(metadata(g),320,273,size(16,19),c.detail,1,570);
@@ -343,14 +350,18 @@ void details() {
         key(368,302,"B",tr("Cancelar","Cancel"),192);
         return;
     }
-    image(cover(*game,s.fromStore),320,67,188,103);
-    text(title(*game),320,123,size(25,29),c.ink,1,565);
+    wash(0,180,c.shade,c.paper);
+    pill(-44,-140,305,305,150,c.accent,.24);
+    pill(24,25,236,138,19,c.ink,.10);
+    pill(24,18,236,138,19,0xffffff);
+    image(cover(*game,s.fromStore),142,87,218,123);
+    text(title(*game),279,35,size(26,30),c.ink,0,336);
     string info=metadata(*game);
     auto it=usage.find(game->id);
     if(it!=usage.end()&&it->second.order)
-        info+="   ·   "+string(tr("Tempo de jogo","Time played"))+"  "+duration(it->second.milliseconds);
-    text(info,320,166,size(16,19),c.detail,1,562);
-    lines(game->description,198,size(57,48),3,size(17,20));
+        text(string(tr("Tempo de jogo","Time played"))+"  "+duration(it->second.milliseconds),280,114,size(16,19),c.detail,0,328);
+    text(info,280,82,size(17,20),c.detail,0,325);
+    lines(game->description,177,size(57,48),3,size(18,21));
     if(installed) {
         bool fav=it!=usage.end()&&it->second.favorite;
         key(32,278,"Y",fav?tr("Desfavoritar","Unfavorite"):tr("Favoritar","Favorite"),219);
@@ -546,7 +557,7 @@ Option setting(int i) {
 }
 void settings() {
     switch (s.page) {
-    case Page::Settings:header("gear",tr("Configurações","Settings"),"Doodle 0.4");break;
+    case Page::Settings:header("gear",tr("Configurações","Settings"),"Doodle 0.5");break;
     case Page::Clock:header("clock",tr("Data e hora","Date and time"));break;
     case Page::Calendar:header("clock",tr("Ajuste manual","Set manually"),date(s.edit)+"  "+timeOfDay(s.edit));break;
     case Page::Sound:header("speaker-high",tr("Áudio","Audio"));break;
@@ -567,11 +578,13 @@ void settings() {
         const int top=y+(pitch-font-9)/2;
         auto item=setting(i);
         const int color=focus?c.onSelected:c.ink;
-        if (focus) {
-            tile(27,y,582,pitch-3,c.selected);
-            rect(37,y+(pitch-17)/2,3,14,color);
-        }
-        text(item.label,54,top,font,color,0,276);
+        pill(27,y,582,pitch-4,14,focus?c.selected:c.shade,focus?1:.37);
+        if(s.page==Page::Settings){
+            const char* symbols[]={"text-aa","globe","clock","speaker-high","game-controller","palette"};
+            pill(35,y+(pitch-4)/2-15,30,30,12,0xffffff);
+            image(icon(symbols[i]),50,y+(pitch-4)/2,21,21);
+        }else if(focus)pill(37,y+(pitch-17)/2,4,14,2,color);
+        text(item.label,s.page==Page::Settings?76:54,top,font,color,0,253);
         if (item.opens) {
             text(">",583,top,font,color,1,22);
             if (!item.value.empty()) text(item.value,552,top,font,color,2,226);
@@ -600,12 +613,14 @@ void settings() {
 
 // The original v3 settings prefix remains readable by earlier firmware.
 void loadActivity(const string& suffix) {
+    usage.clear();sequence=0;recent.clear();favoritesOnly=false;
     if(suffix.empty())return;
     std::istringstream in(suffix);
     string tag,id;
-    if(!(in>>tag)||tag!="PLAY1")return;
+    if(!(in>>tag)||(tag!="PLAY1"&&tag!="PLAY2"))return;
     Usage item;
     while(in>>id>>item.milliseconds>>item.order>>item.favorite){
+        if(tag=="PLAY2"&&!(in>>item.sessions>>item.longest))break;
         if(id.size()>128 || item.order>1000000000000ULL || item.milliseconds>1000000000000000ULL)continue;
         sequence=std::max(sequence,item.order);
         usage[id]=item;
@@ -613,22 +628,25 @@ void loadActivity(const string& suffix) {
 }
 string saveActivity() {
     std::ostringstream out;
-    out<<"PLAY1\n";
+    out<<"PLAY2\n";
     for(const auto& p:usage)if(p.second.order||p.second.favorite)
-        out<<p.first<<' '<<p.second.milliseconds<<' '<<p.second.order<<' '<<p.second.favorite<<'\n';
+        out<<p.first<<' '<<p.second.milliseconds<<' '<<p.second.order<<' '<<p.second.favorite<<' '<<p.second.sessions<<' '<<p.second.longest<<'\n';
     return out.str();
 }
 void recordPlay(const string& id,double seconds) {
     if(id.empty()||!std::isfinite(seconds)||seconds<0)return;
     auto& item=usage[id];
     item.milliseconds+=uint64_t(seconds*1000);
+    ++item.sessions;item.longest=std::max(item.longest,uint64_t(seconds*1000));
     item.order=++sequence;
     saveConfig();
 }
+#include "quick.inc"
 void frame() {
     if (s.since<0) s.since=now;
     if (s.boot && !cfg.reduce && !pressed && now-s.since<1.37) {
         clear(colors().paper);
+        wash(0,360,colors().paper,colors().shade);
         welcome(now-s.since);
         return;
     }
@@ -637,7 +655,7 @@ void frame() {
     if (!error.empty()) {
         if (down(BTN_B)||down(BTN_A)||down(BTN_HOME)) error.clear();
     } else if (down(BTN_HOME)) {
-        s.holdHome=now;
+        dock=false;s.holdHome=now;
         page(Page::Home);
     } else if (s.holdHome>=0 && (held & (1u<<BTN_HOME))) {
         if (now-s.holdHome>=2.5) { restoreKeys();s.holdHome=-1; }
@@ -646,7 +664,9 @@ void frame() {
         const int b=navigation();
         const int dx=(b==BTN_RIGHT)-(b==BTN_LEFT);
         const int dy=(b==BTN_DOWN)-(b==BTN_UP);
-        if (s.page==Page::Home || s.page==Page::Store) carouselInput(s.page==Page::Store,dx);
+        if(s.page==Page::Hub)hubInput(dx,dy);
+        else if(s.page==Page::Home&&(dock||dy||down(BTN_START)))dockInput(dx,dy);
+        else if (s.page==Page::Home || s.page==Page::Store) carouselInput(s.page==Page::Store,dx);
         else if (s.page==Page::Activity) activityInput(dx,dy);
         else if (s.page==Page::Details || s.page==Page::Delete) detailsInput();
         else settingsInput(dx,dy);
@@ -662,6 +682,7 @@ void frame() {
     }
     clear(c.paper);
     if (s.page==Page::Home || s.page==Page::Store) carousel(s.page==Page::Store);
+    else if(s.page==Page::Hub)hubDraw();
     else if (s.page==Page::Activity) activity();
     else if (s.page==Page::Details || s.page==Page::Delete) details();
     else settings();

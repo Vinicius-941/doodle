@@ -1,8 +1,8 @@
-# Doodle 0.4 D · Primeiro jogo com Doo
+# Doodle 0.5 D · Primeiro jogo com Doo
 
 Extraia todo o pacote em uma pasta gravável no Windows. Abra o PowerShell nessa pasta, ao lado de `doodle.exe` e `doo.cmd`. Use o editor de texto que preferir. Os comandos usam o Windows PowerShell e o compilador distribuído no SDK. O fluxo é local e funciona sem conta.
 
-Consulte também [Doo 0.4](Doo04.md) e [desempenho e gráficos](Desempenho.md).
+Comece pelas [novidades do SDK 0.5](Doo05.md). Consulte também [Doo 0.4](Doo04.md) e [desempenho e gráficos](Desempenho.md).
 
 ## Crie um projeto 2D
 
@@ -17,7 +17,7 @@ Escolha uma pasta que ainda não exista. Use aspas em caminhos com espaços.
 
 O jogo abre dentro do emulador. Mova o quadrado com o direcional, troque a cor com A e saia com B ou HOME. Abra o mesmo jogo de novo para conferir a cor salva.
 
-Edite `Meu Jogo\main.doo` em UTF-8. Mude o valor de `ritmo` de 180 para 250 e salve o arquivo. Execute `run` outra vez. O movimento passa a percorrer mais pixels por segundo.
+Edite `main.doo` em UTF-8. A extensão oficial é .doo para todos os projetos.
 
 Use uma pasta separada para experimentar a câmera, a luz e as formas primitivas em 3D.
 
@@ -36,7 +36,7 @@ No Mirante, esquerda e direita giram a câmera. Cima e baixo regulam a altura. A
 | `doo.cmd new PASTA 2d ID` | Cria um projeto 2D na pasta indicada. Também aceita o modelo `3d`. Se omitir o ID, a ferramenta tenta derivá-lo do nome da pasta. |
 | `doo.cmd check PASTA` | Compila e relê bytecode temporário para localizar erros de sintaxe ou validação. |
 | `doo.cmd build PASTA` | Cria `.doodle\jogo.doobc` dentro do projeto. |
-| `doo.cmd pack PASTA` | Compila e publica uma pasta de jogo com manifesto no catálogo local deste kit. |
+| `doo.cmd pack PASTA` | Gera .doodle/ID.dgame e atualiza a pasta de catálogo do kit. |
 | `doo.cmd run PASTA` | Prepara o pacote e pede ao emulador que instale ou atualize o jogo e o execute. |
 | `doo.cmd debug PASTA` | Abre o jogo com o depurador no terminal. |
 
@@ -73,7 +73,7 @@ c
 2. Troque a capa de exemplo em `icon.png` por sua imagem. As capas dos modelos têm 160 × 88 pixels. Guarde imagens, sons e modelos adicionais na pasta `assets`.
 3. Execute `.\doo.cmd pack ".\Meu Jogo"`. O kit grava `catalog\meu-jogo` com bytecode, capa, metadados, recursos, identificador do projeto e `manifesto.sha256`.
 4. Abra `doodle.exe`. Entre na Loja, selecione o jogo e pressione A para instalar. Depois abra o jogo pela biblioteca. Use Y para ver a ficha e X na ficha para solicitar remoção.
-5. Para distribuir localmente, copie a pasta inteira `meu-jogo` para `catalog` em outra instalação do Doodle 0.3, com o console fechado. Não copie arquivos avulsos para `games`. A loja confere o manifesto ao instalar. Se editar um arquivo do pacote, repita `pack` a partir do projeto original.
+5. Copie o arquivo .doodle/meu-jogo.dgame para catalog/ na nova instalação 0.5 e abra a loja.
 
 O arquivo `id.txt` define o identificador estável usado no catálogo e na associação com os saves. Use até 64 letras ASCII, dígitos, hífens ou sublinhados. Evite os IDs reservados dos jogos existentes. O arquivo `project.key` identifica o projeto e reduz o risco de sobrescrever outro pacote do catálogo por engano. Ele é público, acompanha o pacote e não autentica o autor. Preserve os dois arquivos nas próximas versões.
 

@@ -2,7 +2,13 @@ param(
     [Parameter(Position=0)][string]$Action='help',
     [Parameter(Position=1)][string]$Project='.',
     [Parameter(Position=2)][string]$Model='2d',
-    [Parameter(Position=3)][string]$GameId=''
+    [Parameter(Position=3)][string]$GameId='',
+    [Parameter(Position=4)][string]$Slot='',
+    [Parameter(Position=5)][string]$ConfirmSlot='',
+    [Alias('-line')][int]$Line=1,
+    [Alias('-column')][int]$Column=1,
+    [Alias('-release')][switch]$Release,
+    [Alias('dry-run','-dry-run')][switch]$DryRun
 )
 $ErrorActionPreference='Stop'
 $kit = $PSScriptRoot
@@ -61,7 +67,18 @@ function Copy-GameAssets([string]$Source,[string]$Target) {
 }
 
 function Invoke-DooCompiler([string]$Destination) {
-    & $compiler --build $projectPath $Destination $console
+    $options=@()
+    if($Release -or $Action -eq 'pack'){$options+=@('--release')}
+    $key=(ProjectKey $false)+($options -join '')
+    $stampFile="$Destination.cache"
+    if($Action -ne 'check' -and (Test-Path -LiteralPath $Destination) -and (Test-Path -LiteralPath $stampFile)){
+        if([IO.File]::ReadAllText($stampFile) -ceq ($key+(Get-FileHash -LiteralPath $Destination).Hash)){return}
+    }
+    & $compiler --build $projectPath $Destination $console @options
+    if(!$LASTEXITCODE -and $Action -ne 'check'){
+        if((Test-Path -LiteralPath $stampFile) -and ((Get-Item -LiteralPath $stampFile -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Link recusado'}
+        [IO.File]::WriteAllText($stampFile,($key+(Get-FileHash -LiteralPath $Destination).Hash),$utf8)
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Falha de compilacao. Confira o arquivo e a linha informados acima.' }
 }
 
@@ -113,17 +130,83 @@ function Publish-LocalGame([string]$Id,[string]$Bytecode) {
 }
 
 try {
+    $packages=Join-Path $console 'packages.exe'
+    . (Join-Path $kit 'analysis.ps1')
+    if($Action -eq 'lock'){ ProjectKey $true; exit 0 }
+    if($Action -eq 'serve'){ Serve-Doo; exit 0 }
+    if($Action -in 'complete','references','definition','signature'){
+        $rows=@(Query-Doo $Action $projectPath $Line $Column)
+        if($Action -eq 'complete'){$rows | Sort-Object -Unique}
+        else{ConvertTo-Json -InputObject $rows -Compress}
+        exit 0
+    }
+    if ($Action -eq 'doc') {
+        & $compiler --api | Where-Object { $_.StartsWith($Project) }
+        Get-ChildItem $kit -Filter '*.md' | Select-String -SimpleMatch $Project | ForEach-Object { $_.Line }
+        exit 0
+    }
+    if ($Action -eq 'test') {
+        & $compiler --test $projectPath $console
+        exit $LASTEXITCODE
+    }
+    if ($Action -eq 'lint') { $Action='check' }
+    if ($Action -eq 'fmt') {
+        foreach($file in Get-ChildItem -LiteralPath $projectPath -File | Where-Object Extension -eq '.doo'){
+            $original=[IO.File]::ReadAllText($file.FullName,[Text.UTF8Encoding]::new($false,$true))
+            if($original.Contains('"""')){continue}
+            $formatted=($original -replace '[ \t]+(?=\r?$|[\r\n])','').TrimEnd()+[Environment]::NewLine
+            if($formatted -cne $original){[IO.File]::WriteAllText($file.FullName,$formatted,$utf8)}
+        }
+        exit 0
+    }
+    if ($Action -in 'verify','install') {
+        & $packages $Action $projectPath
+        exit $LASTEXITCODE
+    }
+    if ($Action -eq 'save') {
+        $argv=@('save',$Project,$Model,[IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).ProviderPath,$GameId)))
+        if($Slot){$argv+=$Slot}
+        if($ConfirmSlot){$argv+=$ConfirmSlot}
+        & $packages @argv
+        exit $LASTEXITCODE
+    }
     if ($Action -in 'help','-h','--help','ajuda') {
-        Write-Host 'Doodle 0.4 D'
+        Write-Host 'Doodle 0.5 D'
         Write-Host '  doo new "pasta do projeto" [2d|3d] [id-do-jogo]'
-        Write-Host '  doo check|build|pack|run|debug|profile "pasta do projeto"'
+        Write-Host '  doo check|build|pack|run|debug|profile|watch "pasta do projeto"'
         Write-Host '  doo bench doo-craft'
+        Write-Host '  doo migrate "pasta do projeto" [--dry-run]'
+        Write-Host '  doo lock pasta | serve | definition|references|signature arquivo --line N --column N'
+        Write-Host '  doo complete main.doo --line 4 --column 7 | doc nome | fmt|lint|test pasta'
+        Write-Host '  doo verify|install arquivo.dgame'
+        Write-Host '  doo save export|import ID arquivo.dsave [slot] [--replace]'
         Write-Host '  Guia em sdk\LEIA-ME.md'
         exit 0
     }
     if ($Action -eq 'bench') {
         if ($Project -notin 'doo-craft','quadrado','test-3d') { Assert-GameIdentity $Project }
         & (Join-Path $kit 'bench.ps1') -GameId $Project
+        exit 0
+    }
+    if ($Action -eq 'migrate') {
+        Assert-DirectorySafe $projectPath
+        if ($Model -ne '2d') { throw 'Use migrate PROJETO [--dry-run].' }
+        $destination = $projectPath.TrimEnd('\','/') + '-d'
+        $legacy = @(Get-ChildItem -LiteralPath $projectPath -File -Filter '*.du')
+        if (!$legacy.Count) { throw 'Nenhum rascunho .du encontrado na raiz do projeto.' }
+        foreach ($source in $legacy) {
+            $newName = [IO.Path]::ChangeExtension($source.Name, '.doo')
+            if (Test-Path -LiteralPath (Join-Path $projectPath $newName)) { throw "Conflito com $newName." }
+            Write-Host "$($source.Name) -> $newName"
+        }
+        if (Test-Path -LiteralPath $destination) { throw "Destino ja existe: $destination" }
+        Write-Host "Copia: $destination"
+        if ($DryRun) { exit 0 }
+        Copy-GameAssets $projectPath $destination
+        foreach ($source in $legacy) {
+            [IO.File]::Move((Join-Path $destination $source.Name), (Join-Path $destination ([IO.Path]::ChangeExtension($source.Name, '.doo'))))
+        }
+        Write-Host 'Copia criada; arquivos originais preservados.'
         exit 0
     }
     if ($Action -in 'new','init') {
@@ -146,9 +229,9 @@ try {
         Write-Host "Projeto $GameId criado em $projectPath"
         exit 0
     }
-    if ($Action -notin 'check','build','pack','run','debug','profile') { throw 'Comando invalido. Use doo help.' }
+    if ($Action -notin 'check','build','pack','run','debug','profile','watch') { throw 'Comando invalido. Use doo help.' }
     Assert-DirectorySafe $projectPath
-    if (!(Test-Path -LiteralPath (Join-Path $projectPath 'main.doo') -PathType Leaf)) { throw 'Falta main.doo no projeto.' }
+    if (!(Test-Path -LiteralPath (Join-Path $projectPath 'main.doo') -PathType Leaf)) { throw 'Falta main.doo. Para converter um rascunho .du use migrate.' }
     if ($Action -eq 'check') {
         $scratch = Join-Path ([IO.Path]::GetTempPath()) ('doo-' + [guid]::NewGuid().ToString('N') + '.doobc')
         try { Invoke-DooCompiler $scratch }
@@ -165,8 +248,37 @@ try {
     $GameId = [IO.File]::ReadAllText((Join-Path $projectPath 'id.txt')).Trim()
     Assert-GameIdentity $GameId
     Publish-LocalGame $GameId $program
-    if ($Action -eq 'pack') { exit 0 }
+    if ($Action -eq 'pack') {
+        $file=Join-Path $outDir "$GameId.dgame"
+        & $packages pack (Join-Path $console "catalog/$GameId") $GameId $file
+        if($LASTEXITCODE){throw 'Falha ao criar .dgame'}
+        Write-Host $file
+        exit 0
+    }
     $launch = @('--launch',$GameId)
+    if ($Action -eq 'watch') {
+        function ProjectStamp {
+            $items=Get-ChildItem -LiteralPath $projectPath -File -Recurse | Where-Object { $_.FullName -notmatch '[\\/]\.doodle[\\/]' }
+            return (($items | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }) -join '|')
+        }
+        $signal=Join-Path $console "catalog/$GameId.reload"
+        if(Test-Path -LiteralPath $signal){Remove-Item -LiteralPath $signal}
+        $stamp=ProjectStamp
+        $proc=Start-Process -FilePath (Join-Path $console 'doodle.exe') -ArgumentList "--watch --launch $GameId" -WorkingDirectory $console -WindowStyle Hidden -PassThru
+        while(!$proc.HasExited){
+            Start-Sleep -Milliseconds 500
+            $next=ProjectStamp
+            if($stamp -eq $next){continue}
+            $stamp=$next
+            try {
+                Invoke-DooCompiler $program
+                Publish-LocalGame $GameId $program
+                [IO.File]::WriteAllText($signal,'reload')
+                Write-Host 'Atualizacao enviada. Confira console.log.'
+            } catch { Write-Warning $_.Exception.Message }
+        }
+        exit $proc.ExitCode
+    }
     if ($Action -eq 'profile') { $launch += '--profile' }
     if ($Action -eq 'debug') { $launch += '--debug' }
     Push-Location -LiteralPath $console

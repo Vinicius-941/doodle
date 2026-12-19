@@ -28,7 +28,7 @@ struct GameIO : Saves,Input,Time,Audio {
                 double(held(BTN_R)-held(BTN_L)),0};
     }
     void vibrate(unsigned,double,double)override {}
-    double monotonicSeconds()const override{return ui::now;}
+    double monotonicSeconds()const override{return ui::now-pauseSeconds;}
     double frameDeltaSeconds()const override{return ui::dt;}
     int64_t unixSeconds()const override{return ui::utc+(ui::cfg.manual?ui::cfg.correction:0);}
     int utcOffsetMinutes()const override{return ui::cfg.offset;}
@@ -113,12 +113,39 @@ void runDoo(){
     VM vm;
     std::vector<shared_ptr<Instance>> scene;
     vm.scene=&scene;
+    vm.pollBreak=[last=clockNow()]()mutable{
+        double t=clockNow();if(t-last<.08)return;
+        last=t;if(rpc(PollHome).u())throw HomeRequested{};
+    };
+    double fixed=0,accrued=0,alpha=0;
+    vm.addNative("physics_rate",[&](Instance&,Args& a){
+        if(!a.empty()){
+            double hz=argNum(a,0);
+            if(!std::isfinite(hz)||hz<0||hz>1000||(hz>0&&hz<1))throw runtime_error("physics_rate: 0 ou 1 a 1000 Hz");
+            fixed=hz?1./hz:0;accrued=alpha=0;
+        }
+        return Value(fixed?1./fixed:0.);
+    });
+    vm.addNative("physics_alpha",[&](Instance&,Args&){return Value(alpha);});
     double timeScale=1.0,fps=0;
     RuntimeBindingServices services{io,io,io,[&]{return ui::dt*timeScale;},[&]{return timeScale;},[&](double n){timeScale=n;}};
     registerRuntimeBindings(vm,[]{return ProgramContext::game(active);},services);
     registerPhysics(vm);
     auto tracker=make_shared<AudioSourceTracker>(io);
     registerBasicAudioBindings(vm,io);registerAudioSourceBindings(vm,tracker);
+    vm.addNative("asset_read",[](Instance&,Args& a){
+        Packet p;p.s(std::get<string>(a.at(0)));double offset=argNum(a,1),amount=argNum(a,2);
+        if(!(offset>=0&&offset<=2048000000&&amount>=0&&amount<=262144))throw runtime_error("asset_read: intervalo");
+        p.u(unsigned(offset));p.u(unsigned(amount));return Value(rpc(ReadChunk,p).bytes);
+    });
+    for(string name:{"music_stream","music_fade","music_stop"})vm.addNative(name,[name](Instance&,Args& a){
+        unsigned mode=name=="music_stream"?0:name=="music_fade"?1:2;
+        Packet p;p.s(mode==0?std::get<string>(a.at(0)):"assets/");p.u(mode);
+        double gain=mode==2?0:argNum(a,mode==0?1:0);
+        p.put(gain*ui::cfg.volume[0]*ui::cfg.volume[1]/10000.);
+        p.put(mode==1?argNum(a,1):0.);p.u(mode==0&&a.size()>2&&truthy(a[2]));
+        rpc(Music,p);return Value();
+    });
     setupVideo(vm,active=="quadrado"||active=="doo-craft"||active=="test-3d"?2:1);
     vm.addNative("frame_rate",[&](Instance&,Args&a){
         if(!a.empty()){auto n=argNum(a,0);if(!isfinite(n)||n<0||(n>0&&n<.01))throw runtime_error("invalid FPS");fps=n;}
@@ -126,6 +153,8 @@ void runDoo(){
     });
     vm.addNative("language",[](Instance&,Args&){return Value(string(ui::cfg.english?"en":"pt-BR"));});
     vm.addNative("region",[](Instance&,Args&){static const char* names[]={"BR","US","PT","GB"};return Value(string(names[ui::cfg.region]));});
+    vm.addNative("ram_largest_free",[](Instance&,Args&){return Value(double(ram::stats().largestFree));});
+    vm.addNative("input_unit",[&io](Instance&,Args&){auto v=io.axes();double dist=max(1.,hypot(v.leftX,v.leftY));return Value(Vec3{v.leftX/dist,v.leftY/dist,0});});
     vm.addNative("ram_limit",[](Instance&,Args&){return Value(double(ram::Capacity));});
     vm.addNative("ram_used",[](Instance&,Args&){return Value(double(ram::stats().used));});
     vm.addNative("ram_peak",[](Instance&,Args&){return Value(double(ram::stats().peak));});
@@ -163,27 +192,66 @@ void runDoo(){
     }
     ui::pressed=0;ui::held=0;
     tick();
+    double nextCheck=0,nextGc=0;
     while(!scene.empty()&&scene.front()->alive&&!(ui::held&(1u<<BTN_HOME))){
+        if(debugBreak)vm.debugger.requestStep();
         const double start=ui::now;
+        if(watch&&start>=nextCheck){
+            nextCheck=start+.35;
+            try{
+                auto data=rpc(Preview);
+                if(!data.bytes.empty()){
+                    if(vm.pendingTasks())throw runtime_error("tarefas ativas, recarga cancelada");
+                    auto defs=loadBytecode(data.bytes,vm,false,active);
+                    decltype(objects) replacement;
+                    for(auto& d:defs)replacement[d->name]=d;
+                    for(auto& obj:scene){
+                        auto it=replacement.find(obj->def->name);
+                        if(it==replacement.end()||it->second->fields!=obj->def->fields||
+                           it->second->kinds!=obj->def->kinds||it->second->uses!=obj->def->uses)
+                            throw runtime_error("estrutura mudou, reinicie o jogo");
+                    }
+                    rpc(Apply);
+                    for(auto& obj:scene)obj->def=replacement.at(obj->def->name);
+                    objects.swap(replacement);
+                }
+            }catch(const std::exception& e){
+                logLine(string("reload cancelado: ")+e.what());
+            }
+        }
         double begin=clockNow();
+        vm.advanceTasks(ui::now);double gcStart=clockNow();
+        if(start>=nextGc){vm.collectCycles();nextGc=start+1.;}
+        gcMs=(clockNow()-gcStart)*1000;
         if(timeScale>0)tickAlarms(vm,scene);
         for(size_t i=0,n=scene.size();i<n;i++)if(scene[i]->alive)vm.call(*scene[i],"step");
-        physicsStep(vm,scene,ui::dt*timeScale);
-        double drawn=clockNow();logicMs=(drawn-begin)*1000;
+        double physicalStart=clockNow();
+        if(!fixed)physicsStep(vm,scene,ui::dt*timeScale);
+        else{
+            double quantum=fixed;
+            accrued=min(quantum*8,accrued+max(0.,ui::dt*timeScale));
+            for(int n=0;n<8&&accrued>=quantum;n++){
+                accrued-=quantum;
+                for(size_t i=0,k=scene.size();i<k;i++)if(scene[i]->alive&&scene[i]->def->funcIndex.count("fixed_step"))
+                    vm.call(*scene[i],"fixed_step");
+                physicsStep(vm,scene,quantum);
+                if(quantum!=fixed)break;
+            }
+            alpha=fixed?clamp(accrued/fixed,0.,1.):0;
+        }
+        double drawn=clockNow();physicsMs=(drawn-physicalStart)*1000;logicMs=std::max(0.,(physicalStart-begin)*1000-gcMs);liveObjects=scene.size();
         for(size_t i=0,n=scene.size();i<n;i++)if(scene[i]->alive)vm.call(*scene[i],"draw");
         for(size_t i=0,n=scene.size();i<n;i++)if(!scene[i]->alive)vm.call(*scene[i],"destroy");
         if(!scene.front()->alive)break;
         scene.erase(remove_if(scene.begin(),scene.end(),[](auto& i){return !i->alive;}),scene.end());
         tracker->update();drawMs=(clockNow()-drawn)*1000;present();
+        if((ui::pressed&(1u<<BTN_HOME))&&!paused){
+            Packet pause;pause.u(1);rpc(QuickOp,pause);paused=true;ui::pressed=0;
+        }
         if(paused){
             double pauseStart=clockNow();
-            while(paused && !(ui::held&(1u<<BTN_HOME))){
-                ui::clear(0xfffae8);
-                ui::text(ui::cfg.english?"Paused":"Pausa",320,108,38,0x613700);
-                ui::text(ui::cfg.english?"A   Resume       HOME   Exit":"A   Continuar       HOME   Sair",320,181,22,0x854900);
-                ui::text("F3   Monitor       F12   PNG",320,225,17,0x965600);
-                usleep(16000);tick();present();
-            }
+            if(!ui::quickMenu()){pauseSeconds+=clockNow()-pauseStart;break;}
+            ui::held&=~(1u<<BTN_HOME);
             pauseSeconds+=clockNow()-pauseStart;ui::pressed=0;tick();ui::dt=.016;continue;
         }
         tick();

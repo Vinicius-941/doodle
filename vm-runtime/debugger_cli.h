@@ -7,7 +7,7 @@
 inline void attachInteractiveDebugger(VM& vm, std::istream& input = std::cin, std::ostream& output = std::cout) {
     vm.debugger.enabled = true;
     vm.debugger.pauseOnStart = true;
-    vm.debugger.prompt = [&input, &output](const DebugSnapshot& frame, Debugger& debugger) {
+    vm.debugger.prompt = [&vm,&input, &output](const DebugSnapshot& frame, Debugger& debugger) {
         auto inspect = [&] {
             output << frame.file << ':' << frame.line << "  " << frame.function << "() pc=" << frame.pc
                    << " depth=" << frame.callDepth << '\n';
@@ -27,7 +27,18 @@ inline void attachInteractiveDebugger(VM& vm, std::istream& input = std::cin, st
             if (command == "s" || command == "step") return DebugCommand::Step;
             if (command == "i" || command == "inspect") { inspect(); continue; }
             if (command == "q" || command == "quit") return DebugCommand::Abort;
+            if(command=="next"||command=="out"){
+                debugger.stopDepth=command=="next"?frame.callDepth:std::max(1,frame.callDepth-1);
+                return DebugCommand::Continue;
+            }
+            if(command=="bt"){for(auto& s:debugger.frames)output<<s<<'\n';continue;}
+            if(command=="objects"){
+                if(vm.scene)for(auto& s:*vm.scene)if(s->alive)output<<s->def->name<<" ("<<s->fields.size()<<")\n";
+                continue;
+            }
+            if(command.rfind("p ",0)==0){output<<Debugger::evaluate(frame,command.substr(2))<<'\n';continue;}
             if (command == "help") {
+                output<<"next | out | bt | objects | p campo | b arquivo:linha if campo > 2\n";
                 output << "c continue | s step | i inspect | b arquivo:linha | d arquivo:linha | q quit\n";
                 continue;
             }
@@ -38,6 +49,9 @@ inline void attachInteractiveDebugger(VM& vm, std::istream& input = std::cin, st
                     const std::string file = command.substr(2, colon - 2);
                     const int line = std::stoi(command.substr(colon + 1));
                     if (line < 1) throw std::invalid_argument("line");
+                    debugger.conditions.erase({file,line});
+                    auto pos=command.find(" if ",colon);
+                    if(pos!=std::string::npos)debugger.conditions[{file,line}]=command.substr(pos+4);
                     if (command[0] == 'b') debugger.addBreakpoint(file, line);
                     else debugger.removeBreakpoint(file, line);
                     output << (command[0] == 'b' ? "Breakpoint definido.\n" : "Breakpoint removido.\n");
