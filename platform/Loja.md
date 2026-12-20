@@ -1,6 +1,8 @@
-# Loja Doodle 0.7
+# Loja Doodle 0.8
 
-Abra portal.exe e acesse http://127.0.0.1:17806/ neste PC. A configuração padrão em shop/url.txt já aponta para o servidor incluído. Para oferecer outros jogos, copie os arquivos ID.dgame para portal e execute `.\packages.exe shelf portal`. O portal é local e atende apenas a conexões do próprio computador. Para encerrar use `.\portal.exe stop`.
+O padrão é https://omniconvert.tech/. Para uma instância própria local use http://127.0.0.1:17808/. Para publicar jogos nessa edição, use o painel Publicar do site. Consulte web08/README.md na edição D. As instruções abaixo descrevem a alternativa estática, sem contas.
+
+Abra portal.exe e acesse http://127.0.0.1:17806/ neste PC. Para usar essa alternativa, troque o endereço em shop/url.txt pela URL acima. Para oferecer outros jogos, copie os arquivos ID.dgame para portal e execute `.\packages.exe shelf portal`. O portal é local e atende apenas a conexões do próprio computador. Para encerrar use `.\portal.exe stop`.
 
 ## Conectar o console
 

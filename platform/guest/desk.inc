@@ -84,6 +84,8 @@ void dockInput(int dx,int dy){
     if(down(BTN_A)){try{openTab();accept();}catch(const std::exception& e){error=e.what();page(Page::Home);}}
 }
 string actionLabel(int cmd){
+    if(cmd==17)return tr("Substituir o save na nuvem?","Replace cloud save?");
+    if(cmd==18)return tr("Baixar e substituir o save local?","Replace local save from cloud?");
     if(cmd==13)return tr("Exportar o progresso em uso?","Export active progress?");
     if(cmd==14)return tr("Importar sobre o progresso atual?","Replace active progress?");
     if(cmd==8)return tr("Copiar progresso para o slot?","Copy progress to this slot?");
@@ -120,7 +122,7 @@ void hubInput(int dx,int dy){
         if(step){s.row=wrap(s.row+step,int(items.size()));click();if(tab==1)sizes();}
         if(tab==1){
             if(dy){slot=wrap(slot+dy,4);sizes();click();}
-            op=down(BTN_L)&&liveSize?13:down(BTN_R)?14:down(BTN_A)&&slot&&liveSize?8:down(BTN_X)&&slotSize?9:down(BTN_Y)&&slot&&slotSize?10:0;
+            op=down(BTN_START)&&liveSize?17:down(BTN_SELECT)?18:down(BTN_L)&&liveSize?13:down(BTN_R)?14:down(BTN_A)&&slot&&liveSize?8:down(BTN_X)&&slotSize?9:down(BTN_Y)&&slot&&slotSize?10:0;
             confirm=op!=0;
         }
         if(tab==2&&down(BTN_A))full=!full;
@@ -153,8 +155,9 @@ if(tab==4){
             line(tr("Abra a nova pasta dentro de updates.","Open the new folder inside updates."),143);
             line(tr("O caminho está em installed.txt.","See installed.txt for the path."),175);
         }else{
-            line("Doodle 0.7   /   Windows",140);
-            line(tr("Coloque na pasta updates os arquivos","Put these files in the updates folder"),178);
+            line("Doodle " DOODLE_CONSOLE "   /   OS " DOODLE_SYSTEM,132);
+            line("Emulador " DOODLE_EMULATOR "    VM " DOODLE_VM,155);
+            line(tr("Coloque na pasta updates os arquivos","Put these files in the updates folder"),186);
             line("Doodle.zip   +   Doodle.sha256",209);
         }
         if(!full)key(32,316,"A",interrupted?tr("Entendi","Dismiss"):ready?tr("Instalar","Install"):tr("Procurar","Check"),177);
@@ -178,7 +181,7 @@ if(tab==4){
             text(slot?"Slot "+std::to_string(slot):tr("Automático","Automatic"),310,181,size(20,24),c.onSelected,0,165);
             text(slotSize?bytes(slotSize):tr("Vazio","Empty"),591,182,18,c.onSelected,2,112);
             text(tr("Cima / baixo troca o slot","Up / down changes slot"),310,211,16,c.onSelected,0,275);
-            text(tr("L2   Exportar     /     R2   Importar","L2   Export     /     R2   Import"),320,270,size(17,20),c.detail);
+            text(tr("L2 Exportar   R2 Importar   •   Start Enviar   Select Baixar","L2 Export   R2 Import   •   Start Upload   Select Download"),320,270,size(17,20),c.detail);
             if(slot&&liveSize)key(28,316,"A",tr("Copiar","Copy"),135);
             if(slotSize)key(167,316,"X",tr("Restaurar","Restore"),157);
             if(slot&&slotSize)key(330,316,"Y",tr("Arquivar","Archive"),145);

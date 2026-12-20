@@ -40,7 +40,7 @@ partial class Packages {
  static void Download(Uri origin,string name,string path,long limit){
     var q=(HttpWebRequest)WebRequest.Create(new Uri(origin,name));q.AllowAutoRedirect=false;
     if(origin.IsLoopback)q.Proxy=null;
-    q.Timeout=12000;q.ReadWriteTimeout=15000;q.UserAgent="Doodle/0.7";
+    q.Timeout=12000;q.ReadWriteTimeout=15000;q.UserAgent="Doodle/0.8";
     using(var reply=(HttpWebResponse)q.GetResponse()){
         Check(reply.StatusCode==HttpStatusCode.OK&&reply.ContentLength<=limit,"Resposta inválida");
         using(var input=reply.GetResponseStream())using(var output=File.Open(path,FileMode.CreateNew)){
@@ -77,7 +77,7 @@ partial class Packages {
                     var m=json.Deserialize<Manifest>(utf.GetString(Read(z.GetEntry("dgame.json"),2097152)));
                     Check(m.id==id&&m.title==e.title&&m.version==e.version,"Identidade divergente");
                 }
-                Unpack(path,null,true);return;
+                Unpack(path,null,true);File.WriteAllText(Path.Combine(ShopDir,id+".receipt"),origin.AbsoluteUri+"\n"+e.version,utf);return;
             }
             string cover=Path.Combine(stage,id+".png");Download(origin,id+".png",cover,1048576);
             Check(Hash(cover)==e.coverHash,"Capa divergente");

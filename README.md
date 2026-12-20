@@ -1,4 +1,10 @@
-## Doodle 0.7 para Windows x64
+## Doodle 0.8 para Windows x64
+
+[Versões independentes](platform/versions.json) · [Doodle Online 0.1](https://omniconvert.tech/)
+
+[Guia do servidor 0.8](platform/web08/README.md) · Portal com MySQL local, contas, publicação moderada e saves sincronizados. A edição D inclui web08/start.ps1.
+
+### Alternativa estática da 0.7
 
 Abra **portal.exe** para iniciar a loja em http://127.0.0.1:17806/. Na Loja do Doodle, use X do console duas vezes para sincronizar. O servidor atende somente o PC local. Configurações inclui redes Wi-Fi, Bluetooth clássico e seleção de saída de áudio usando o Windows.
 

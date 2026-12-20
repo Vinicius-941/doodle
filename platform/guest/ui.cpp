@@ -1,3 +1,4 @@
+#include "doodle_versions.h"
 // Graphical shell. All navigation and calendar state live in the Linux guest.
 #include "runtime.h"
 #include <unistd.h>
@@ -151,6 +152,7 @@ void openOrInstall(const Game& game) {
     }
 }
 void lines(string,int,int,int,int);
+bus::Packet request(unsigned,string);
 #include "shop.inc"
 void carouselInput(bool shop, int horizontal) {
     if(shop&&down(BTN_X)){enterOnline();return;}
@@ -565,7 +567,7 @@ Option setting(int i) {
 }
 void settings() {
     switch (s.page) {
-    case Page::Settings:header("gear",tr("Configurações","Settings"),"Doodle 0.7");break;
+    case Page::Settings:header("gear",tr("Configurações","Settings"),"Sistema " DOODLE_SYSTEM);break;
     case Page::Clock:header("clock",tr("Data e hora","Date and time"));break;
     case Page::Calendar:header("clock",tr("Ajuste manual","Set manually"),date(s.edit)+"  "+timeOfDay(s.edit));break;
     case Page::Sound:header("speaker-high",tr("Áudio","Audio"));break;

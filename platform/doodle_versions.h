@@ -1,0 +1,16 @@
+#define DOODLE_CONSOLE "0.8.0"
+#define DOODLE_SYSTEM "0.6.0"
+#define DOODLE_EMULATOR "0.4.0"
+#define DOODLE_SDK "0.5.0"
+#define DOODLE_DOO "0.3.0"
+#define DOODLE_COMPILER "0.3.0"
+#define DOODLE_VM "0.3.0"
+#define DOODLE_GRAPHICS "0.2.0"
+#define DOODLE_PHYSICS "0.2.0"
+#define DOODLE_AUDIO "0.2.0"
+#define DOODLE_WEBSITE "0.1.0"
+#define DOODLE_API "0.1.0"
+#define DOODLE_RUNTIMECONTRACT "0.5"
+#define DOODLE_BYTECODE 1
+#define DOODLE_DGAME 1
+#define DOODLE_DSAVE 1

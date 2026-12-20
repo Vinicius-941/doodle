@@ -38,6 +38,20 @@ class Portal {
  }
  [STAThread] static int Main(string[] a){
   try{
+   if(a.Length==0&&File.Exists(Path.Combine(root,"../shop/url.txt"))&&File.ReadAllText(Path.Combine(root,"../shop/url.txt")).Trim()=="https://omniconvert.tech/"){
+     System.Diagnostics.Process.Start("https://omniconvert.tech/");return 0;
+   }
+   if(a.Length==0){
+     try{
+       var request=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:17808/catalog.json");
+       request.Proxy=null;request.Timeout=1500;request.AllowAutoRedirect=false;
+       using(var response=(HttpWebResponse)request.GetResponse()){
+         if(response.StatusCode==HttpStatusCode.OK){
+           System.Diagnostics.Process.Start("http://127.0.0.1:17808/");return 0;
+         }
+       }
+     }catch(WebException){}
+   }
    bool first;
    using(var stop=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\DoodlePortal17806",out first)){
     if(a.Length>0&&a[0]=="stop"){stop.Set();return 0;}

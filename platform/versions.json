@@ -1,0 +1,7 @@
+{
+  "console":"0.8.0", "system":"0.6.0", "emulator":"0.4.0",
+  "sdk":"0.5.0", "doo":"0.3.0", "compiler":"0.3.0", "vm":"0.3.0",
+  "graphics":"0.2.0", "physics":"0.2.0", "audio":"0.2.0",
+  "website":"0.1.0", "api":"0.1.0", "runtimeContract":"0.5",
+  "bytecode":1, "dgame":1, "dsave":1
+}

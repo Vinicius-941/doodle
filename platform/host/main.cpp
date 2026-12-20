@@ -1,3 +1,4 @@
+#include "doodle_versions.h"
 #include "qemu_link.h"
 #include "disk.h"
 #include "gpu.h"
@@ -112,7 +113,7 @@ int wmain(int argc,wchar_t** argv){
         if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER)!=0)throw runtime_error(SDL_GetError());
         SDL_InitSubSystem(SDL_INIT_AUDIO);IMG_Init(IMG_INIT_PNG);if(TTF_Init())throw runtime_error(TTF_GetError());
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
-        auto window=SDL_CreateWindow("Doodle 0.7",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|(hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN));
+        auto window=SDL_CreateWindow("Doodle " DOODLE_CONSOLE " | Emulador " DOODLE_EMULATOR,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|(hidden?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN));
         if(!window||!SDL_GL_CreateContext(window))throw runtime_error(SDL_GetError());
         SDL_GL_SetSwapInterval(0);
         if(auto icon=IMG_Load("firmware/doodle.png")){SDL_SetWindowIcon(window,icon);SDL_FreeSurface(icon);}
@@ -276,5 +277,5 @@ int wmain(int argc,wchar_t** argv){
             h[1]=b.bytes.size();link.write(h,8);if(h[1])link.write(b.bytes.data(),h[1]);
         }
         return 0;
-    }catch(const exception&e){ofstream("failure.log")<<e.what();cerr<<e.what()<<endl;if(!hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Doodle 0.7",e.what(),nullptr);return 1;}
+    }catch(const exception&e){ofstream("failure.log")<<e.what();cerr<<e.what()<<endl;if(!hidden)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Doodle " DOODLE_CONSOLE " | Emulador " DOODLE_EMULATOR,e.what(),nullptr);return 1;}
 }

@@ -2,7 +2,7 @@ struct Offer{Game game;string author;};
 std::vector<Offer> offers;
 std::vector<int> filtered;
 int job=0,filter=0;
-bool connected=false,askInstall=false,shopInfo=false;
+bool automatic=false,connected=false,askInstall=false,shopInfo=false;
 double pollAt=0;
 string feedback;
 bus::Packet storeRequest(int cmd,string id=""){
@@ -26,7 +26,7 @@ void loadOffers(){
     selectOffers();
 }
 void enterOnline(){
-    try{page(Page::Online);filter=0;askInstall=shopInfo=false;feedback.clear();loadOffers();}
+    try{page(Page::Online);automatic=request(21,"").u();filter=0;askInstall=shopInfo=false;feedback.clear();loadOffers();}
     catch(const std::exception& e){error=e.what();page(Page::Store);}
 }
 void onlineInput(int dx,int dy){
@@ -37,7 +37,7 @@ void onlineInput(int dx,int dy){
             auto done=storeRequest(3).u();if(!done)return;
             int prev=job;job=0;
             if(done==2){feedback=tr("Falha. Consulte shop/error.txt","Failed. See shop/error.txt");return;}
-            if(prev==2){console::listAll();s.home=int(library.size())+1;feedback=tr("Instalado na biblioteca","Added to library");}
+            if(prev==2||automatic){console::listAll();s.home=int(library.size())+1;feedback=tr("Biblioteca atualizada","Library updated");}
             else feedback=tr("Catálogo atualizado","Catalog refreshed");
             loadOffers();accept();return;
         }
@@ -49,6 +49,7 @@ void onlineInput(int dx,int dy){
             return;
         }
         if(shopInfo){if(down(BTN_Y))shopInfo=false;return;}
+        if(down(BTN_START)){automatic=request(22,"").u();return;}
         if(down(BTN_X)||(!connected&&down(BTN_A))){
             loadOffers();
             if(connected){storeRequest(1);job=1;pollAt=0;}
@@ -115,6 +116,7 @@ void onlineDraw(){
         }
     }
     if(!feedback.empty())text(feedback,320,276,16,c.detail);
+    if(feedback.empty())text(string("Start   •   ")+tr("Atualizar jogos ao sincronizar","Auto-update on refresh")+"   "+option(automatic),320,275,16,c.detail);
     key(30,315,"X",tr("Sincronizar","Refresh"),203);
     if(!filtered.empty())key(252,315,"Y",tr("Detalhes","Details"),202);
     key(481,315,"B",tr("Local","Local"),146);

@@ -1,12 +1,16 @@
+import tempfile,json
 import subprocess as sp, pathlib,sys,os,re,shutil,zipfile
 P=pathlib.Path
 root=P(__file__).resolve().parents[1]
 os.chdir(root)
 tools=root.parent/'v03-tools'
-dist=root.parents[1]/'outputs/Doodle-0.7'
+versions=json.loads(P('platform/versions.json').read_text())
+version=versions['console'].removesuffix('.0')
+dist=root.parents[1]/('outputs/Doodle-'+version)
 dist.mkdir(exist_ok=True,parents=True)
-u=P('out/release07/U')
-d=P('out/release07/D')
+stage=tempfile.TemporaryDirectory(dir='out')
+u=P(stage.name)/'U'
+d=P(stage.name)/'D'
 for p in ('updates','shop','transfer','os','firmware','catalog','games','licenses'): (u/p).mkdir(parents=True,exist_ok=True)
 def cp(src,dest):
     if P(src).is_dir():shutil.copytree(src,dest,dirs_exist_ok=True)
@@ -17,6 +21,7 @@ cp(tools/'linux/GPL-2.0.txt',u/'licenses')
 for f in ('linux','qemu'):
     cp('platform/'+f+('/README.md' if f=='linux' else '/ORIGEM.md'),u/'licenses'/(f+'.md'))
 cp('out/doodle.cpio',u/'os')
+cp('platform/versions.json',u)
 cp('out/doodle.exe',u)
 cp('out/packages.exe',u)
 cp('platform/host/font',u/'font')
@@ -39,7 +44,7 @@ for src in P('games').iterdir():
     dst.mkdir(exist_ok=True)
     for f in src.iterdir():
         if f.suffix not in ['.md','.doo','.sav']:cp(f,dst/f.name)
-    with (dst/'info.txt').open('a',encoding='utf8') as f:f.write('\nversao: 0.5\n')
+    if not re.search(r'(?m)^versao:',(dst/'info.txt').read_text('utf8')):raise ValueError(src.name+' precisa de versao em info.txt')
     sp.run(['out/doo-tool.exe','--build',src,dst/'jogo.doobc','.'],check=True)
     sp.run(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','platform/host/manifest.ps1','-Directory',dst],check=True)
     if src.name!='doo-craft':cp(dst,u/'games'/src.name)
@@ -51,18 +56,22 @@ cp('firmware/doodle.png',u/'portal/passaro.png')
 for game in (u/'catalog').iterdir():
     if game.is_dir():sp.run(['out/packages.exe','pack',game,game.name,u/'portal'/(game.name+'.dgame')],check=True)
 sp.run(['out/packages.exe','shelf',u/'portal'],check=True)
-(u/'shop/url.txt').write_text('http://127.0.0.1:17806/',encoding='ascii')
+(u/'shop/url.txt').write_text('https://omniconvert.tech/',encoding='ascii')
 cp('platform/Loja.md',u/'shop')
 (u/'transfer'/'LEIA-ME.txt').write_text('ID.dsave - L2 / R2 em Progresso. Veja LEIA-ME.md.',encoding='utf8')
 (u/'updates'/'LEIA-ME.txt').write_text('Doodle.zip + Doodle.sha256\nConsulte LEIA-ME.md antes de instalar.',encoding='utf8')
 cp(u,d)
 cp('platform/sdk',d/'sdk')
+for file in P('platform/web08').iterdir():
+    if file.is_file() and file.suffix in ('.js','.sql','.md','.json','.ps1') and not file.name.startswith('.'):
+        (d/'web08').mkdir(exist_ok=True)
+        cp(file,d/'web08')
 cp('platform/sdk/doo.cmd',d)
 cp('sdk/prefabs',d/'sdk/prefabs')
 cp('out/doo-tool.exe',d/'sdk')
 cp('platform/host/manifest.ps1',d/'sdk')
 for folder in (u,d):
-    name='Doodle-0.7-'+folder.name
+    name='Doodle-'+version+'-'+folder.name
     with zipfile.ZipFile(dist/(name+'-Windows.zip'),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
         for f in folder.rglob('*'):
             if f.is_file() and f.suffix not in ['.log','.sav','.cfg','.bak']:z.write(f,name+'/'+f.relative_to(folder).as_posix())

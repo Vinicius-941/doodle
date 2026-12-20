@@ -49,7 +49,7 @@ partial class Packages {
         CopyTree(Path.Combine(root,p),newDir);
       }
       string feed=Path.Combine(root,"shop/url.txt");
-      if(File.Exists(feed)){Safe(feed);Directory.CreateDirectory(Path.Combine(temp,"shop"));File.Copy(feed,Path.Combine(temp,"shop/url.txt"),true);}
+      if(File.Exists(feed)&&File.ReadAllText(feed).Trim()!="http://127.0.0.1:17806/"){Safe(feed);Directory.CreateDirectory(Path.Combine(temp,"shop"));File.Copy(feed,Path.Combine(temp,"shop/url.txt"),true);}
       var catalogTarget=Path.Combine(temp,"catalog");
       if(Directory.Exists(catalog))foreach(var p in Directory.GetDirectories(catalog)){
         var path=Path.Combine(catalogTarget,Path.GetFileName(p));

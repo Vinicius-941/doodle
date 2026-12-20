@@ -30,6 +30,7 @@ function render(){
  else if(p!=='downloads')list=games.filter(x=>cat[x.id]===p);
  html+=list.map(row).join('')||'<p>Nenhum resultado. <a href="#downloads">Ver todos</a></p>'}
  el('onde').textContent=name;document.title=name+' - Doodle Online';main.innerHTML='<h1>'+esc(name)+'</h1>'+html;
+ if(typeof community==='function')community(p,k).catch(e=>alert(e.message));
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+p));
 }
 el('buscar').onsubmit=e=>{e.preventDefault();location.hash='busca/'+encodeURIComponent(el('q').value.trim());render()};

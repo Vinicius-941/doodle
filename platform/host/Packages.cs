@@ -164,7 +164,8 @@ partial class Packages {
      Check(guard.WaitOne(0),"Outra operação em andamento");
      try{
       switch(a[0]){
-       case "online":Online(a.Length==2?a[1]:null);break;
+       case "cloud":Cloud(a[1],a[2]);break;
+       case "online":Online(a.Length==2?a[1]:null);if(a.Length==1&&File.Exists(Path.Combine(ShopDir,"automatic.cfg")))RefreshInstalled();break;
        case "shelf":Shelf(a[1]);break;
        case "upgrade":Upgrade();break;
        case "pack":Pack(a[1],a[2],a[3]);break;

@@ -42,7 +42,16 @@ void useProfile(){
     page(Page::Home);dock=false;accept();
     if(interrupted){tab=4;openTab();}
 }
+string pairCode;
 void profileInput(int dx,int dy){
+    if(editMode==3){
+        if(down(BTN_B)){editMode=0;return;}
+        if(down(BTN_A)){request(pairCode.empty()?19:16);editMode=0;accept();}
+        return;
+    }
+    if(!editMode&&down(BTN_START)){
+        pairCode=request(20).u()?string():request(15).s();editMode=3;return;
+    }
     if(editMode==2){
         if(down(BTN_B)||down(BTN_START)){editMode=1;return;}
         letter=wrap(letter/10+dy,4)*10+wrap(letter%10+dx,10);
@@ -77,6 +86,15 @@ void profileInput(int dx,int dy){
     if(down(BTN_A))useProfile();
 }
 void profileDraw(){
+    if(editMode==3){
+        header("globe",tr("Conta online","Online account"),player(who));
+        if(!pairCode.empty()){
+            text(tr("No site, abra Vincular console","On the site, choose Link console"),320,95,23,c.ink);
+            text(pairCode,320,148,39,c.ink);
+            text(tr("Confirme aqui após autorizar no portal.","Confirm here after authorizing online."),320,219,18,c.detail);
+        }else text(tr("Desvincular este perfil?","Unlink this profile?"),320,143,27,c.ink);
+        key(57,303,"A",tr("Confirmar","Confirm"),204);key(418,303,"B",tr("Cancelar","Cancel"),174);return;
+    }
     if(editMode==2){
         header("text-aa",tr("Nome do perfil","Profile name"),std::to_string(glyphCount(draft.name))+" / 12");
         pill(102,65,436,43,20,c.shade);text(draft.name+"_",320,70,22,c.ink,1,412);
@@ -103,7 +121,7 @@ void profileDraw(){
         }
         key(31,315,"A",tr("Alterar","Change"),186);key(451,315,"B",tr("Cancelar","Cancel"),174);
     }else{
-        header("game-controller",tr("Quem vai jogar?","Who's playing?"),std::to_string(s.row+1)+" / "+std::to_string(available()));
+        header("game-controller",tr("Quem vai jogar?","Who's playing?"),string("Start   •   ")+player(who)+"   /   Online");
         for(int shift=-1;shift<=1;shift++){
             int i=wrap(s.row+shift,available()),x=320+shift*204,y=shift?101:76,w=shift?162:211,h=shift?162:211;
             bool on=shift==0;

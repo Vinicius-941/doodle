@@ -132,6 +132,7 @@ function Publish-LocalGame([string]$Id,[string]$Bytecode) {
 try {
     $packages=Join-Path $console 'packages.exe'
     . (Join-Path $kit 'analysis.ps1')
+    if($Action -eq 'version'){ & $compiler --version;exit $LASTEXITCODE }
     if($Action -eq 'storefront'){ & $packages shelf $projectPath; exit $LASTEXITCODE }
     if($Action -eq 'help'){ Write-Host '  doo storefront pasta-com-jogos-dgame' }
     if($Action -eq 'lock'){ ProjectKey $true; exit 0 }
@@ -173,7 +174,7 @@ try {
         exit $LASTEXITCODE
     }
     if ($Action -in 'help','-h','--help','ajuda') {
-        Write-Host 'Doodle 0.7 D'
+        & $compiler --version
         Write-Host '  doo new "pasta do projeto" [2d|3d] [id-do-jogo]'
         Write-Host '  doo check|build|pack|run|debug|profile|watch "pasta do projeto"'
         Write-Host '  doo bench doo-craft'

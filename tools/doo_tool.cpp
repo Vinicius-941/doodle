@@ -1,3 +1,4 @@
+#include "../platform/doodle_versions.h"
 #include "compiler.h"
 #include "bytecode.h"
 #include "physics.h"
@@ -203,6 +204,7 @@ static int runDooTool(int argc, char** argv) {
             if(!count)throw std::runtime_error("nenhuma função test_ encontrada");
             return 0;
         }
+        if (command == "--version") { std::cout << "Doo " DOODLE_DOO " | Compiler " DOODLE_COMPILER " | VM " DOODLE_VM " | SDK " DOODLE_SDK "\n"; return 0; }
         if (command == "--check") return check(argc > 2 ? fs::u8path(argv[2]) : root);
         if (command == "--build" && (argc == 4 || argc == 5 || (argc==6 && std::string(argv[5])=="--release")))
             return build(fs::u8path(argv[2]), fs::u8path(argv[3]), argc >= 5 ? fs::u8path(argv[4]) : root,argc==6);

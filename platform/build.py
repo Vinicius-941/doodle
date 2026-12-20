@@ -32,13 +32,18 @@ def build(name,src,libs=()):
         objs=list(workers.map(compile,src))
     run(args+objs+list(libs)+['-o',out/name])
     print(name,(out/name).stat().st_size,flush=True)
+import json
+versions=json.loads(P('platform/versions.json').read_text())
+header=''.join('#define DOODLE_'+k.upper()+' '+json.dumps(v)+'\n' for k,v in versions.items())
+vp=P("platform/doodle_versions.h")
+if not vp.exists() or vp.read_text()!=header:vp.write_text(header)
 targets=sys.argv[1:] or ['init','host','sdk']
 if 'init' in targets:
     build('init',vm+['sdk/physics.cpp','sdk/save.cpp','sdk/texto.cpp','platform/ram/game_ram.cpp','platform/guest/init.cpp','platform/guest/game.cpp','platform/guest/ui.cpp'])
     run([sys.executable,'platform/linux/initramfs.py','out/init','out/doodle.cpio'])
 if 'host' in targets:
     run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo','/target:winexe',r'/out:out\portal.exe',r'platform\host\Portal.cs'])
-    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo',r'/out:out\packages.exe','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll',r'platform\host\Packages.cs',r'platform\host\Upgrade.cs',r'platform\host\Store.cs'])
+    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo',r'/out:out\packages.exe','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll',r'platform\host\Packages.cs',r'platform\host\Upgrade.cs',r'platform\host\Store.cs',r'platform\host\Cloud.cs','/r:System.Security.dll'])
     run([gcc/'bin/windres.exe','-Isimulator','simulator/doodle.rc','out/icon.o'])
     build('doodle.exe',vm+['sdk/obj.cpp','sdk/wav.cpp','simulator/linux_audio.cpp','simulator/linux_render3d.cpp','platform/host/qemu_link.cpp','platform/host/disk.cpp','platform/host/gpu.cpp','platform/host/main.cpp'],['out/icon.o','-municode','-lwlanapi','-lbthprops','-lshell32','-lws2_32','-lbcrypt','-lopengl32','-lSDL2_image','-lSDL2_ttf','-lSDL2'])
 if 'sdk' in targets:

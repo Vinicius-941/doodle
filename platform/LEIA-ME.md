@@ -1,4 +1,4 @@
-# Doodle 0.7 · Build local para Windows x64
+# Doodle 0.8 · Build local para Windows x64
 
 Extraia a pasta inteira em um local com permissão de escrita. Abra **doodle.exe** e aguarde o Linux iniciar. A janela usa OpenGL. Em caso de falha, consulte failure.log, boot.log, qemu.log e console.log nessa pasta. Não execute a partir do visualizador de ZIP.
 
@@ -8,9 +8,21 @@ O carrossel inclui Quadrado e Vale das Moedas, Configurações e Loja. Abra a lo
 
 Na edição D, abra um terminal na pasta do programa e execute .\doo.cmd help. O guia em sdk/LEIA-ME.md mostra como criar, compilar e depurar um projeto. Para transferir um pacote entre instalações, feche o console e copie ID.dgame para catalog/ no destino, mantendo o nome. Para atualizar um ID existente use install no SDK. Abra a loja para validar e instalar.
 
-## Loja e conectividade na 0.7
+## Versões independentes
 
-Abra **portal.exe** para ver o site no navegador. O endereço local é http://127.0.0.1:17806/ e o conteúdo fica em portal/. Para encerrar, execute `.\portal.exe stop` no PowerShell nesta pasta. Só uma cópia do portal atende por vez. Encerre a anterior antes de trocar de instalação. Cada edição inclui os três jogos públicos. A edição U também serve os jogos localmente.
+Consulte versions.json na raiz. Console indica a distribuição. Sistema, emulador, SDK, Doo, VM, compilador, motores, portal e API evoluem separadamente. O campo runtimeContract indica compatibilidade e não acompanha o número do console. Bytecode, dgame e dsave mantêm seus identificadores de formato. Cada jogo define versao no próprio info.txt. Use doo.cmd version na edição D.
+
+## Comunidade na 0.8
+
+O endereço padrão é https://omniconvert.tech/. O servidor continua hospedado no PC do projeto. Se você administra uma instância própria na mesma máquina, configure http://127.0.0.1:17808/ em shop/url.txt. Abra esse endereço e clique em Entrar / Cadastrar. Na edição D, web08/README.md explica como iniciar o serviço, habilitar moderação e administrar o banco. A edição U usa o servidor já ativo pelo endereço em shop/url.txt.
+
+Entre na loja e pressione a tecla A duas vezes para sincronizar. Start na loja online alterna a atualização automática durante as sincronizações de jogos instalados pela mesma fonte na 0.8.
+
+Para vincular o perfil ativo, entre em Perfil e pressione Enter. No site, abra Vincular console e digite o código. Confirme com Z no console. Em Progresso, Enter envia e Backspace baixa o save do jogo selecionado, após confirmação. O servidor guarda uma cópia por jogo e conta.
+
+## Modo offline e conectividade
+
+Se o servidor 0.8 estiver desligado, **portal.exe** abre a versão estática sem contas. O endereço local é http://127.0.0.1:17806/ e o conteúdo fica em portal/. Para encerrar, execute `.\portal.exe stop` no PowerShell nesta pasta. Só uma cópia do portal atende por vez. Encerre a anterior antes de trocar de instalação. Cada edição inclui os três jogos públicos. A edição U também serve os jogos localmente.
 
 Na Loja, pressione a tecla A do teclado duas vezes (botão X do console) para entrar na loja online e sincronizar. O Doodle inicia o servidor local se necessário. O servidor continua ativo ao sair. O catálogo local funciona sem internet. A edição D tem ferramentas para criar pacotes e atualizar o índice. Veja shop/Loja.md.
 

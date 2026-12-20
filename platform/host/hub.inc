@@ -58,6 +58,23 @@ struct Desk {
             }
             return;
         }
+        if(cmd==20){b.u(fs::exists(root()/"account.key"));return;}
+        if(cmd==21||cmd==22){
+            auto file=fs::path("shop/automatic.cfg");
+            if(cmd==22){if(fs::exists(file))fs::remove(file);else persist(file,"on");}
+            b.u(fs::exists(file));return;
+        }
+        if(cmd>=15&&cmd<=19){
+            if(id.empty())id="profile";
+            if(!doodle::ProgramContext::validProgramId(id))throw runtime_error("ID");
+            auto whoNow=readRecord("saves/player.cfg");
+            if((whoNow.empty()?0:whoNow[0]-'0')!=who)throw runtime_error("Perfil alterado");
+            auto exe=fs::absolute("packages.exe").wstring();wstring key(id.begin(),id.end());
+            if(_wspawnl(_P_WAIT,exe.c_str(),exe.c_str(),L"cloud",to_wstring(cmd).c_str(),key.c_str(),(wchar_t*)nullptr)!=0)
+                throw runtime_error("Confira a conta e a conexão com o portal.");
+            if(cmd==15){ifstream file(root()/"link.txt");string code;file>>code;b.s(code);}
+            return;
+        }
         if(!doodle::ProgramContext::validProgramId(id))throw runtime_error("ID");
         auto base=root()/(id+".sav");
         if(cmd==13||cmd==14){
