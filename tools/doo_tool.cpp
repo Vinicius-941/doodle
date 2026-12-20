@@ -82,7 +82,7 @@ static void registerCompileEnvironment(VM& vm) {
                                      {"volume", Value(1.0)}, {"loop", Value(false)}, {"range", Value(20.0)}};
 
     const char* hostNatives[] = {
-        "language", "region", "ram_used", "ram_limit", "ram_largest_free", "input_unit", "ram_peak", "asset_read", "music_stream", "music_fade", "music_stop", "physics_alpha", "physics_rate", "frame_rate",
+        "language", "region", "audio_environment","cpu_last_frame","cpu_rate","ram_used", "ram_limit", "ram_largest_free", "input_unit", "ram_peak", "asset_read", "music_stream", "music_fade", "music_stop", "physics_alpha", "physics_rate", "frame_rate",
         "button_check_released", "direction_x", "direction_y", "audio_listener", "audio_play_at", "audio_stop_sound",
         "audio_play_loop", "audio_play_sound", "audio_play_tone", "audio_source_play", "audio_source_stop", "centered",
         "button_check", "button_check_pressed", "button_key", "button_name", "camera_set", "camera_set_ortho",
@@ -90,7 +90,7 @@ static void registerCompileEnvironment(VM& vm) {
         "draw_clear", "draw_gradient", "draw_rectangle", "draw_sprite", "draw_text", "game_info", "game_installed",
         "game_list", "game_save_data", "game_size", "game_title", "heightmap_read", "instance_create",
         "light_ambient", "light_directional", "light_point", "light_spot", "look_x", "look_y", "make_color_rgb",
-        "pad_connected", "pad_vibrate", "save_get", "save_set", "shader_set", "stick_x", "stick_y", "string_shorten",
+        "pad_connected", "pad_vibrate", "save_get", "save_set", "save_batch", "save_indexed", "shader_set", "stick_x", "stick_y", "string_shorten",
         "string_width", "string_wrap", "store_available", "store_busy",
         "store_can_uninstall", "store_error", "store_icon", "store_info", "store_install", "store_progress",
         "store_ready", "store_refresh", "store_set_url", "store_default_url", "store_size", "store_title", "store_uninstall",

@@ -295,13 +295,17 @@ struct Render3D::Impl {
         }
         if(mesh==4) { glBegin(GL_QUADS);glNormal3d(0,1,0);glTexCoord2d(0,0);glVertex3d(-.5,0,-.5);glTexCoord2d(0,1);glVertex3d(-.5,0,.5);glTexCoord2d(1,1);glVertex3d(.5,0,.5);glTexCoord2d(1,0);glVertex3d(.5,0,-.5);glEnd(); }
     }
+    void checkTriangles(std::size_t n)const{
+        if(n>524288||triangles>524288-n)throw std::runtime_error("Limite de 524288 triângulos");
+    }
     void drawModel(const Model& m,Vec3d pos,Vec3d rot,Vec3d scale,Vec3d tint,double alpha,unsigned overrideTexture) {
+        std::size_t total=0;for(const auto& part:m.parts)total+=part.vertices.size()/3;checkTriangles(total);
         prepare(); glPushMatrix(); glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);
         for(const auto& part:m.parts) { triangles+=part.vertices.size()/3; const unsigned tex=overrideTexture?overrideTexture:part.texture; setTextureUniform(tex!=0);glColor4d(part.rgb.x*tint.x,part.rgb.y*tint.y,part.rgb.z*tint.z,alpha); if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);glBegin(GL_TRIANGLES);for(const auto& v:part.vertices)vertex(v);glEnd(); }
         glDisable(GL_TEXTURE_2D);glPopMatrix();
     }
     void drawPrimitive(int mesh,Vec3d pos,Vec3d rot,Vec3d scale,Vec3d tint,double alpha,unsigned tex) {
-        if(mesh<0||mesh>4) throw std::runtime_error("mesh inválida"); prepare(); glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);setTextureUniform(tex!=0);glColor4d(tint.x,tint.y,tint.z,alpha);if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);emitPrimitive(mesh);glDisable(GL_TEXTURE_2D);glPopMatrix();
+        if(mesh<0||mesh>4) throw std::runtime_error("mesh inválida");constexpr unsigned budget[]={12,360,72,756,2};checkTriangles(budget[mesh]); prepare(); glPushMatrix();glTranslated(pos.x,pos.y,pos.z);glRotated(rot.y,0,1,0);glRotated(rot.x,1,0,0);glRotated(rot.z,0,0,1);glScaled(scale.x,scale.y,scale.z);setTextureUniform(tex!=0);glColor4d(tint.x,tint.y,tint.z,alpha);if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);emitPrimitive(mesh);glDisable(GL_TEXTURE_2D);glPopMatrix();
     }
     using Grid = std::vector<std::vector<double>>;
     static Grid readGrid(const std::shared_ptr<Array>& rows,const char* name) {
@@ -339,6 +343,7 @@ struct Render3D::Impl {
             glColor4d(tint.x,tint.y,tint.z,masked?sample(*mask,u,v):1);
             glNormal3d(n.x,n.y,n.z); glTexCoord2d(u*tiling,v*tiling); glVertex3d(p.x,p.y,p.z);
         };
+        checkTriangles((rows-1)*(cols-1)*2);
         prepare(); glPushMatrix(); glTranslated(pos.x,pos.y,pos.z);
         setTextureUniform(tex!=0);if(tex){glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,tex);}else glDisable(GL_TEXTURE_2D);
         if(mask) { glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthFunc(GL_LEQUAL); }
@@ -404,6 +409,7 @@ void Render3D::registerBindings(VM& vm,doodle::platform::Resources& resources,Pr
     vm.addNative("draw_mesh_mix",[this](Instance&,std::vector<Value>& a){
         if(a.size()<8)throw std::runtime_error("draw_mesh_mix espera dois modelos, interpolação e transformações");
         auto& left=impl->model(stringArg(a,0,"draw_mesh_mix"));auto& right=impl->model(stringArg(a,1,"draw_mesh_mix"));const double t=std::clamp(number(a,2,"draw_mesh_mix",0),0.0,1.0);
+        std::size_t total=0;for(const auto& p:left.parts)total+=p.vertices.size()/3;impl->checkTriangles(total);
         if(left.parts.size()!=right.parts.size())throw std::runtime_error("modelos incompatíveis para draw_mesh_mix");
         const Vec3d pos=vectorArg(a,3,"draw_mesh_mix"),rot=vectorArg(a,4,"draw_mesh_mix");Vec3d scale;if(auto p=std::get_if<Vec3>(&a[5]))scale={p->x,p->y,p->z};else{double s=number(a,5,"draw_mesh_mix",1);scale={s,s,s};}
         const auto tint=color(static_cast<std::uint32_t>(number(a,6,"draw_mesh_mix",0xFFFFFF)));const unsigned tex=a.size()>7&&impl->texture?impl->texture(stringArg(a,7,"draw_mesh_mix")):0;

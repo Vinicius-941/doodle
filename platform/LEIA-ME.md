@@ -1,4 +1,4 @@
-# Doodle 0.8 · Build local para Windows x64
+# Doodle 0.9.6 experimental · Build local para Windows x64
 
 Extraia a pasta inteira em um local com permissão de escrita. Abra **doodle.exe** e aguarde o Linux iniciar. A janela usa OpenGL. Em caso de falha, consulte failure.log, boot.log, qemu.log e console.log nessa pasta. Não execute a partir do visualizador de ZIP.
 
@@ -84,3 +84,13 @@ O dispositivo de armazenamento mantém os arquivos em games/ com limite cumulati
 As gravações usam temporário validado, substituição e cópia anterior .bak. Arquivos com erro de integridade são recuperados da cópia válida se existir. Mantenha um backup separado antes de mover uma instalação. A região e o idioma são independentes. O conteúdo de cada jogo depende das traduções oferecidas pelo autor.
 
 Fontes, licenças e origem dos componentes ficam em font/, firmware/icons/, qemu/ e licenses/.
+
+## Prévia local das etapas técnicas
+
+Select abre a lista. Alterne com esquerda e direita para ver recentes, favoritos ou espaço ocupado por jogo. O monitor F3 inclui opcodes do quadro, texturas e vozes. A execução com --profile grava functions.tsv ao sair normalmente, com chamadas e instruções exclusivas por função. O custo de funções nativas não equivale à contagem de opcodes.
+
+A Doo aceita valor ?? alternativa para usar a alternativa somente se valor for nil. save_batch recebe pares de chave e valor para uma gravação conjunta. save_indexed(prefixo, base) lê registros numéricos com a última edição por índice. O terceiro argumento grava um registro compactado como índice * base + valor. cpu_rate() e cpu_last_frame() informam taxa nominal e operações do quadro anterior. audio_environment(eco, doppler) aceita eco de 0 a 1 e fator Doppler de 0 a 2.
+
+Parâmetros experimentais sem benchmark, não equivalentes a hardware físico. 24 milhões de opcodes/s com controle em blocos, 32 MiB de texturas de jogo contabilizadas como RGBA, 2048 px por eixo, 524288 triângulos e 32768 chamadas 3D por quadro, 16384 sprites, 32 vozes e 16 MiB de amostras simultâneas. Não há teto global de FPS. Drivers, modelos, buffers temporários, fontes e streaming não entram nesses limites de texturas e amostras. Mantidos 32 MiB de RAM para jogos, 32 MiB para Linux e 2048 MB instaláveis.
+
+Inclui atlas em lote, comandos compactos de voxels, colisão de caixas orientadas, consulta aproximada de terreno e DooCraft 0.6.0. Antes de migrar, guarde uma cópia dos saves. Compilação sem testes de execução. Não é o aceite completo das etapas do roadmap.

@@ -175,6 +175,7 @@ struct GPU::Impl {
     std::map<int,Font> fonts;
     std::map<std::string,Texture> assets;
     std::map<std::tuple<int,int,std::string>,Texture> labels;
+    std::size_t imageBytes=0;
     std::size_t textBytes = 0;
     struct Renderer {
         VM vm;
@@ -221,7 +222,14 @@ struct GPU::Impl {
         auto [it, fresh] = assets.try_emplace(key);
         if (fresh) {
             auto source = load(path);
-            if (source) it->second.upload(source.get(), !context().isFirmware());
+            if(source){
+                const auto bytes=uint64_t(source->w)*source->h*4;
+                if(!context().isFirmware()){
+                    if(source->w>2048||source->h>2048||imageBytes+bytes>32u*1024*1024)throw std::runtime_error("Texturas: 32 MiB / 2048 px");
+                    imageBytes+=bytes;
+                }
+                it->second.upload(source.get(), !context().isFirmware());
+            }
         }
         return it->second;
     }
@@ -286,7 +294,7 @@ void GPU::reset() {
     impl->renderer->canvas.endFrame();
     impl->renderer.reset();
     impl->labels.clear();
-    impl->assets.clear();
+    impl->assets.clear();impl->imageBytes=0;
     impl->textBytes=0;
     impl->setup();
 }
@@ -316,6 +324,30 @@ Value GPU::three(const std::string& name,std::vector<Value>& args) {
     return result;
 }
 
+unsigned GPU::textureBytes()const{return unsigned(impl->imageBytes);}
+void GPU::atlas(bus::Packet& stream,const std::string& file,unsigned count){
+    if(count>16384||count*sizeof(bus::Draw)>stream.bytes.size()-stream.at)throw std::runtime_error("Atlas");
+    if(!count)return;
+    auto& t=impl->image(file);
+    if(!t.id){stream.at+=count*sizeof(bus::Draw);return;}
+    const auto start=stream.at;
+    for(unsigned i=0;i<count;i++){
+        auto c=stream.get<bus::Draw>();unsigned cols=c.other>>16,rows=c.other&65535;
+        if(!cols||!rows||t.w%cols||t.h%rows||c.color>=cols*rows)throw std::runtime_error("Atlas incompatível");
+    }
+    stream.at=start;
+    glColor4f(1,1,1,1);glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,t.id);glBegin(GL_QUADS);
+    for(unsigned i=0;i<count;i++){
+        auto c=stream.get<bus::Draw>();unsigned cols=c.other>>16,rows=c.other&65535;
+        float u=float(c.color%cols)/cols,v=float(c.color/cols)/rows,dx=.5f/t.w,dy=.5f/t.h;
+        float l=u+dx,r=u+1.f/cols-dx,top=v+dy,bottom=v+1.f/rows-dy;
+        glTexCoord2f(l,top);glVertex2f(c.x,c.y);
+        glTexCoord2f(r,top);glVertex2f(c.x+c.w,c.y);
+        glTexCoord2f(r,bottom);glVertex2f(c.x+c.w,c.y+c.h);
+        glTexCoord2f(l,bottom);glVertex2f(c.x,c.y+c.h);
+    }
+    glEnd();glDisable(GL_TEXTURE_2D);
+}
 void GPU::draw(const bus::Draw& c,const std::string& label) {
     float x=c.x,y=c.y,w=c.w,h=c.h;
     if (!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(w)||!std::isfinite(h)||

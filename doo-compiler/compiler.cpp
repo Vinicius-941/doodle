@@ -17,7 +17,7 @@ struct Token {
 };
 
 static std::vector<Token> lex(const std::string& s, const std::string& file) {
-    static const char* ops[] = {"++", "--", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "(", ")", "{",
+    static const char* ops[] = {"??", "++", "--", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "(", ")", "{",
                                 "}", "[", "]", ",", ".", ";", "+", "-", "*", "/", "%", "<", ">", "=", "!", "?", ":"};
     std::vector<Token> out;
     int line = 1;
@@ -106,7 +106,7 @@ std::set<std::string> completeD(const VM& vm,const std::string& source){
     for(auto& p:vm.nativeIndex)add(p.first);
     for(auto& p:vm.constants)add(p.first);
     for(auto& p:vm.components)add(p.first);
-    for(auto s:{"var","const","object","function","import","as","use","if","else","for","in","while","break","continue","return","true","false","nil"})add(s);
+    for(auto s:{"fn","match","interface","implements","export","enum","extends","var","const","object","function","import","as","use","if","else","for","in","while","break","continue","return","true","false","nil"})add(s);
     std::vector<std::set<std::string>> scopes(1);
     auto tokens=lex(source.substr(0,cut),"complete");
     std::string prev;
@@ -333,7 +333,7 @@ struct Parser {
 
     P binary(size_t level) {
         static const std::vector<std::vector<const char*>> levels = {
-            {"||"}, {"&&"}, {"==", "!="}, {"<", "<=", ">", ">="}, {"+", "-"}, {"*", "/", "%"}};
+            {"??"}, {"||"}, {"&&"}, {"==", "!="}, {"<", "<=", ">", ">="}, {"+", "-"}, {"*", "/", "%"}};
         if (level == levels.size()) return unary();
         P left = binary(level + 1);
         for (;;) {
@@ -997,7 +997,7 @@ struct Codegen {
                 if(std::isfinite(v)){emit(OP_CONST,constant(Value(v)));break;}
             }
             expr(n->kids[0].get());
-            if (n->text == "&&" || n->text == "||") {  // short-circuit: the deciding operand is the result
+            if(n->text=="??"){emit(OP_DUP);emit(OP_NIL);emit(OP_EQ);int skip=jump(OP_JF);emit(OP_POP);expr(n->kids[1].get());patch(skip);break;} if (n->text == "&&" || n->text == "||") {  // short-circuit: the deciding operand is the result
                 emit(OP_DUP);
                 int j = jump(n->text == "&&" ? OP_JF : OP_JT);
                 emit(OP_POP);

@@ -10,6 +10,7 @@ var heights = []
 var stage = 0
 var cursor = 0
 var seed = 0
+var savedCells = []
 var edits = 0
 var replay = 0
 var position = vec3(24.5, 25, 24.5)
@@ -36,7 +37,8 @@ var colors = [0, 0x74A943, 0x986B45, 0x92989C, 0xDBC586, 0x956335, 0x4A853E, 0xA
 
 function create() {
     seed = save_get("seed", 73129)
-    edits = save_get("edits", 0)
+    savedCells = save_indexed("edit", 9)
+    edits = array_length(savedCells)
     save_set("seed", seed)
     menu = instance_create(Canvas)
     var panel = menu.image("", 55, 26, 210, 128)
@@ -134,15 +136,15 @@ function loadStep() {
         for (var i = 0; i < 64 && cursor < width * width; i += 1) { tree(cursor) cursor += 1 }
         if (cursor == width * width) { cursor = 0 stage = 2 }
     } else if (stage == 2) {
-        for (var i = 0; i < 24 && replay < edits; i += 1) {
-            var packed = save_get("edit" + replay, -1)
+        for (var i = 0; i < 384 && replay < edits; i += 1) {
+            var packed = savedCells[replay]
             if (packed >= 0) {
                 var cell = floor(packed / 9)
                 if (cell < array_length(blocks)) { blocks[cell] = packed % 9 }
             }
             replay += 1
         }
-        if (replay >= edits) { stage = 3 }
+        if (replay >= edits) { savedCells = [] stage = 3 }
     } else if (stage == 3) {
         for (var i = 0; i < 24 && cursor < width * width; i += 1) { rebuild(cursor % width, floor(cursor / width)) cursor += 1 }
         if (cursor == width * width) {
@@ -232,23 +234,18 @@ function edit(x, y, z, kind) {
     set(x, y, z, kind)
     if (kind != 0 && collides(position)) { set(x, y, z, old) return false }
     rebuild(x, z)
-    rebuild(x - 1, z)
-    rebuild(x + 1, z)
-    rebuild(x, z - 1)
-    rebuild(x, z + 1)
-    save_set("edit" + edits, index(x, y, z) * 9 + kind)
-    edits += 1
-    save_set("edits", edits)
+    if (old == 0 || kind == 0) {
+        if (get(x - 1, y, z) != 0) { rebuild(x - 1, z) }
+        if (get(x + 1, y, z) != 0) { rebuild(x + 1, z) }
+        if (get(x, y, z - 1) != 0) { rebuild(x, z - 1) }
+        if (get(x, y, z + 1) != 0) { rebuild(x, z + 1) }
+    }
+    edits = save_indexed("edit", 9, index(x, y, z) * 9 + kind)
     return true
 }
 
 function savePlayer() {
-    save_set("px", position.x)
-    save_set("py", position.y)
-    save_set("pz", position.z)
-    save_set("yaw", yaw)
-    save_set("pitch", pitch)
-    save_set("selected", selected)
+    save_batch("px", position.x, "py", position.y, "pz", position.z, "yaw", yaw, "pitch", pitch, "selected", selected)
 }
 
 function pause(value) {

@@ -76,7 +76,36 @@ void registerPhysics(VM& vm) {
         std::shared_ptr<Instance> nearest;Vec3 normal{};
         if(vm.scene)for(auto& inst:*vm.scene){
             Body b;
-            if(inst.get()==&self||!inst->alive||!toBody(inst,b)||!b.solid)continue;
+            if(inst.get()==&self||!inst->alive)continue;
+            if(uses(*inst,"TerrainCollider")){
+                auto p=std::get<Vec3>(*inst->field("position")),size=std::get<Vec3>(*inst->field("size"));
+                double begin=0,end=best;
+                auto slab=[&](double center,double span,double from,double speed){
+                    double lo=center-std::abs(span)*.5,hi=center+std::abs(span)*.5;
+                    if(std::abs(speed)<1e-12)return from>=lo&&from<=hi;
+                    double a=(lo-from)/speed,b=(hi-from)/speed;if(a>b)std::swap(a,b);
+                    begin=std::max(begin,a);end=std::min(end,b);return begin<=end;
+                };
+                if(!slab(p.x,size.x,origin.x,dir.x)||!slab(p.z,size.z,origin.z,dir.z))continue;
+                auto gap=[&](double t,Vec3& n){
+                    auto q=origin+dir*t;double level;
+                    return terrainSurface(*inst,q.x,q.z,level,n)?q.y-level:1e100;
+                };
+                double prev=begin;Vec3 n{};double old=gap(prev,n);
+                int steps=std::abs(dir.x)+std::abs(dir.z)<1e-12?1:256;
+                for(int k=1;k<=steps;k++){
+                    double cur=begin+(end-begin)*(double(k)/steps),d=gap(cur,n);
+                    if(d==0||old==0||(old!=1e100&&d!=1e100&&(d<0)!=(old<0))){
+                        double lo=prev,hi=cur;
+                        if(old==0)hi=lo;
+                        for(int j=0;j<20;j++){double mid=lo+(hi-lo)*.5;if((gap(mid,n)<0)==(old<0))lo=mid;else hi=mid;}
+                        best=hi;gap(best,n);normal=n;nearest=inst;break;
+                    }
+                    old=d;prev=cur;
+                }
+                continue;
+            }
+            if(!toBody(inst,b)||!b.solid)continue;
             Vec3 p=b.rot.transposta()*(origin-b.pos),v=b.rot.transposta()*dir;
             auto at=[&](Vec3 q){return Vec3{std::clamp(q.x,-b.half.x,b.half.x),std::clamp(q.y,-b.half.y,b.half.y),std::clamp(q.z,-b.half.z,b.half.z)};};
             double d=0;Vec3 last=v*(-1);
@@ -251,6 +280,26 @@ static bool overlap(const Body& a, const Body& b, Vec3& push) {
     double reach=a.r+b.r+std::sqrt(a.half.dot(a.half))+std::sqrt(b.half.dot(b.half))+.001;
     if(delta.dot(delta)>reach*reach)return false;
     if (!a.girado && !b.girado) return overlapAlinhado(a.pos - b.pos, a.half, b.half, a.r + b.r, push);
+    if(a.r==0&&b.r==0){
+        Vec3 basis[]={{1,0,0},{0,1,0},{0,0,1}};
+        Vec3 x[3],y[3];for(int i=0;i<3;i++){x[i]=a.rot*basis[i];y[i]=b.rot*basis[i];}
+        auto radius=[](Vec3 n,Vec3* axes,Vec3 h){
+            return std::abs(n.dot(axes[0]))*h.x+std::abs(n.dot(axes[1]))*h.y+std::abs(n.dot(axes[2]))*h.z;
+        };
+        double smallest=1e100;
+        auto test=[&](Vec3 axis){
+            double l=axis.dot(axis);if(l<1e-16)return true;
+            axis=axis*(1/std::sqrt(l));double d=axis.dot(delta);
+            double amount=radius(axis,x,a.half)+radius(axis,y,b.half)-std::abs(d);
+            if(amount< -1e-7)return false;
+            if(amount<smallest){smallest=amount;push=axis*((d<0?-1:1)*std::max(0.,amount));}
+            return true;
+        };
+        for(auto u:x)if(!test(u))return false;
+        for(auto u:y)if(!test(u))return false;
+        for(auto u:x)for(auto v:y)if(!test({u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x}))return false;
+        return true;
+    }
     bool refB = b.girado;  // referencial: a caixa girada (b, se as duas estiverem)
     const Mat3& ref = refB ? b.rot : a.rot;
     Mat3 volta = ref.transposta();

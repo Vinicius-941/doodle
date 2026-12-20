@@ -325,6 +325,11 @@ Value VM::call(Instance& self, const std::string& fn, std::vector<Value> args) {
 
 Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
     // ponytail: one C++ frame per Doo call, capped at 200; move to an explicit frame stack if deep recursion matters
+    Cost* cost=nullptr;
+    if(traceCosts){
+        auto key=f.file+"::"+f.name;
+        if(costs.size()<2048||costs.count(key)){cost=&costs[key];++cost->calls;}
+    }
     struct DepthGuard { int& d; ~DepthGuard() { --d; } } guard{++depth};
     if (depth > 200) throw std::runtime_error("recursão profunda demais (stack overflow)");
     struct TraceGuard{Debugger& d;bool active;~TraceGuard(){if(active)d.frames.pop_back();}};
@@ -359,6 +364,7 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
     size_t previousInstructionPc = f.code.size();
     try {
         for (;;) {
+            if(cost)++cost->ops;
             if((++pollCounter & 65535u)==0 && pollBreak)pollBreak();
             if (debugger.enabled && debugger.prompt) {
                 const size_t instructionPc = pc;

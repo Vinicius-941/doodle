@@ -67,6 +67,8 @@ static void setupVideo(VM& vm,int scale) {
         if(!(w>0&&h>0&&isfinite(w)&&isfinite(h)&&isfinite(x)&&isfinite(y))||file.size()>512)
             throw runtime_error("atlas: dimensoes invalidas");
         int visible=0;
+        const auto cursor=screen->bytes.size();
+        if(grid){screen->put(Draw{AtlasBatch});screen->s(file);}
         auto emit=[&](double left,double top,const Value& item){
             if(left>=640||top>=360||left+w<=0||top+h<=0)return;
             int index=voxelInt(item,-1,cols*rows-1);
@@ -74,7 +76,7 @@ static void setupVideo(VM& vm,int scale) {
             if(++visible>16384)throw runtime_error("atlas: mais de 16384 sprites visiveis");
             Draw d{Image};d.x=left;d.y=top;d.w=w;d.h=h;
             d.align=2;d.color=index;d.other=(cols<<16)|rows;
-            draw(d,file);
+            if(grid)screen->put(d);else draw(d,file);
         };
         if(grid){
             const Array& tiles=voxelArray(a.at(3));int stride=voxelInt(a.at(4),1,65535);
@@ -85,6 +87,7 @@ static void setupVideo(VM& vm,int scale) {
                 for(size_t i=first(x,w,stride);i<size_t(stride)&&x+i*w<640;++i)
                     emit(x+i*w,y+j*h,tiles[j*stride+i]);
         }else emit(x,y,a.at(3));
+        if(grid){Draw head{AtlasBatch};head.color=visible;memcpy(&screen->bytes[cursor],&head,sizeof head);}
         return Value(double(visible));
     });
     vm.addNative("voxel_column",voxelColumn);
@@ -111,9 +114,19 @@ static void setupVideo(VM& vm,int scale) {
 void runDoo(){
     GameIO io;
     VM vm;
+    vm.traceCosts=rpc(TraceCost).u()!=0;
+    unsigned measured=0;
+    double tokens=65536.,refill=clockNow();
+    const double rate=24000000.;
+    vm.addNative("cpu_rate",[&](Instance&,Args&){return Value(rate);});
+    vm.addNative("cpu_last_frame",[&](Instance&,Args&){return Value(double(measured));});
     std::vector<shared_ptr<Instance>> scene;
     vm.scene=&scene;
-    vm.pollBreak=[last=clockNow()]()mutable{
+    vm.pollBreak=[&,last=clockNow()]()mutable{
+        double current=clockNow();
+        tokens=min(131072.,tokens+max(0.,current-refill)*rate)-65536.;
+        refill=current;
+        if(tokens<0)usleep(unsigned(min(10000.,-tokens*1000000./rate)));
         double t=clockNow();if(t-last<.08)return;
         last=t;if(rpc(PollHome).u())throw HomeRequested{};
     };
@@ -165,6 +178,9 @@ void runDoo(){
     vm.addNative("pad_connected",[](Instance&,Args&){return Value(bool(pads));});
     for(string name:{"direction_x","stick_x","direction_y","stick_y"})
         vm.addNative(name,[&io,name](Instance&,Args&){return Value(name.back()=='x'?io.axes().leftX:io.axes().leftY);});
+    vm.addNative("audio_environment",[](Instance&,Args& a){
+        Packet p;p.put(argNum(a,0));p.put(argNum(a,1));rpc(EnvironmentAudio,p);return Value();
+    });
     vm.addNative("audio_listener",[&io](Instance&,Args& a){
         io.listener=argVec(a,0);
         double yaw=a.size()>1?argNum(a,1):0;io.right={cos(yaw),0,-sin(yaw)};return Value();
@@ -194,6 +210,7 @@ void runDoo(){
     tick();
     double nextCheck=0,nextGc=0;
     while(!scene.empty()&&scene.front()->alive&&!(ui::held&(1u<<BTN_HOME))){
+        unsigned beginning=vm.pollCounter;
         if(debugBreak)vm.debugger.requestStep();
         const double start=ui::now;
         if(watch&&start>=nextCheck){
@@ -244,7 +261,13 @@ void runDoo(){
         for(size_t i=0,n=scene.size();i<n;i++)if(!scene[i]->alive)vm.call(*scene[i],"destroy");
         if(!scene.front()->alive)break;
         scene.erase(remove_if(scene.begin(),scene.end(),[](auto& i){return !i->alive;}),scene.end());
-        tracker->update();drawMs=(clockNow()-drawn)*1000;present();
+        tracker->update();drawMs=(clockNow()-drawn)*1000;
+        measured=vm.pollCounter-beginning;
+        if(monitor){
+            ui::rect(8,106,624,22,0x211707,.95);
+            ui::text("Doo   "+to_string(measured)+" ops   /   24 M ops/s     •     "+to_string(screen->bytes.size()/1024)+" KiB",18,107,14,0xffde62,0,604);
+        }
+        present();
         if((ui::pressed&(1u<<BTN_HOME))&&!paused){
             Packet pause;pause.u(1);rpc(QuickOp,pause);paused=true;ui::pressed=0;
         }
@@ -264,5 +287,10 @@ void runDoo(){
         ui::dt=clamp(ui::now-start,.000001,.25);
     }
     for(auto&i:scene)if(i->alive)vm.call(*i,"destroy");
+    if(vm.traceCosts){
+        Packet trace;
+        for(auto& e:vm.costs){trace.s(e.first);trace.put(e.second.calls);trace.put(e.second.ops);}
+        rpc(TraceCost,trace);
+    }
 }
 }

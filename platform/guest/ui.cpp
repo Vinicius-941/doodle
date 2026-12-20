@@ -18,7 +18,7 @@ struct Usage {
 };
 std::map<string,Usage> usage;
 uint64_t sequence=0;
-bool favoritesOnly=false;
+bool storageView=false,favoritesOnly=false;
 std::vector<string> recent;
 string duration(uint64_t ms) {
     auto sec=ms/1000;
@@ -29,11 +29,11 @@ void refreshActivity() {
     recent.clear();
     for(const auto& g:library) {
         auto it=usage.find(g.id);
-        if(it!=usage.end() && (favoritesOnly?it->second.favorite:it->second.order!=0))
+        if(storageView){recent.push_back(g.id);continue;} if(it!=usage.end() && (favoritesOnly?it->second.favorite:it->second.order!=0))
             recent.push_back(g.id);
     }
     std::stable_sort(recent.begin(),recent.end(),[](const string& a,const string& b){
-        return usage.at(a).order>usage.at(b).order;
+        if(storageView)return a<b;return usage.at(a).order>usage.at(b).order;
     });
 }
 struct State {
@@ -156,7 +156,7 @@ bus::Packet request(unsigned,string);
 #include "shop.inc"
 void carouselInput(bool shop, int horizontal) {
     if(shop&&down(BTN_X)){enterOnline();return;}
-    if (!shop && down(BTN_SELECT)) {
+    if (!shop && down(BTN_SELECT)) {storageView=false;
         favoritesOnly=false;
         refreshActivity();
         page(Page::Activity);
@@ -256,7 +256,7 @@ void carousel(bool shop) {
 void activityInput(int dx,int dy) {
     if(down(BTN_B)) { page(Page::Home); return; }
     if(dx || down(BTN_SELECT)) {
-        favoritesOnly=!favoritesOnly;
+        int view=wrap((storageView?2:favoritesOnly?1:0)+(dx?dx:1),3);storageView=view==2;favoritesOnly=view==1;
         refreshActivity();
         s.row=0;
         click();
@@ -272,8 +272,8 @@ void activityInput(int dx,int dy) {
     }
 }
 void activity() {
-    header("clock",favoritesOnly?tr("Favoritos","Favorites"):tr("Recentes","Recent"),
-        tr("Tempo de jogo","Time played"));
+    header("clock",storageView?tr("Armazenamento","Storage"):favoritesOnly?tr("Favoritos","Favorites"):tr("Recentes","Recent"),
+        storageView?bytes(2048000000u-std::min(2048000000u,storageUsed))+tr(" livres"," free"):tr("Tempo de jogo","Time played"));
     const int count=int(recent.size());
     if(!count)text(favoritesOnly?tr("Use Y na ficha para favoritar.","Press Y in details to add favorites."):
         tr("Abra um jogo para começar.","Launch a game to get started."),320,159,size(20,24),c.detail);
@@ -287,10 +287,10 @@ void activity() {
         int color=i==s.row?c.onSelected:c.ink;
         image(cover(*g,false),71,y+22,64,36);
         text(title(*g),116,y+6,size(19,22),color,0,333);
-        text(duration(usage.at(id).milliseconds),600,y+7,size(18,21),color,2,143);
+        text(storageView?bytes(g->bytes):duration(usage.at(id).milliseconds),600,y+7,size(18,21),color,2,143);
     }
     if(count)key(32,316,"A",tr("Jogar","Play"),150);
-    text(favoritesOnly?"<  "+string(tr("Recentes","Recent"))+"  >":"<  "+string(tr("Favoritos","Favorites"))+"  >",320,315,size(18,21),c.ink);
+    text("<   "+string(tr("Alternar lista","Switch list"))+"   >",320,315,size(18,21),c.ink);
     key(493,316,"B",tr("Voltar","Back"),133);
 }
 void lines(string value, int y, int limit, int rows, int font) {

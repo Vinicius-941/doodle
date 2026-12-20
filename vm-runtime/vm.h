@@ -136,6 +136,9 @@ class VM {
 public:
     std::function<void()> pollBreak;
     unsigned pollCounter=0;
+    bool traceCosts=false;
+    struct Cost { unsigned long long calls=0,ops=0; };
+    std::unordered_map<std::string,Cost> costs;
     Debugger debugger;
     void advanceTasks(double now);
     std::vector<std::pair<std::weak_ptr<Instance>,std::weak_ptr<Instance>>> contacts;

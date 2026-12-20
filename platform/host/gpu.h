@@ -18,6 +18,8 @@ public:
     double measure(const std::string& label, double size);
     void freeze();
     void snapshot(const std::string& path);
+    void atlas(bus::Packet& stream,const std::string& file,unsigned count);
+    unsigned textureBytes()const;
     void present(const std::string& capturePng);
     unsigned triangles() const;
     void reset();

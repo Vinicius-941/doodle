@@ -121,13 +121,24 @@ app.get(['/','/index.html','/portal.css','/accounts.js','/portal.js'],(r,s)=>s.s
 app.use((e,r,s,next)=>{if(s.headersSent)return next(e);s.status(e.public?e.status:400).json({error:e.public?e.message:e.code==='ER_DUP_ENTRY'?'Nome ou ID já utilizado':'Operação recusada. Confira o arquivo e os dados.'})})
 async function start(){
  for(const sql of fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8').split(';'))if(sql.trim())await q(sql)
+ const backups=require('./backup')
+ if(process.argv[2]==='backup'){await backups.snapshot(db,base);return db.end()}
+ if(process.argv[2]==='restore'){await backups.restore(db,base,process.argv[3]);return db.end()}
  if(process.argv[2]==='moderator'){const result=await q('UPDATE members SET moderator=1 WHERE username=?',process.argv[3]);console.log(result.affectedRows);return db.end()}
  for(const entry of JSON.parse(fs.readFileSync(path.join(bundle,'catalog.json')))){
  for(const [ext,digest] of [['.png',entry.coverHash],['.dgame',entry.sha256]]){
  const bytes=fs.readFileSync(path.join(bundle,entry.id+ext));check(sha(bytes)===digest);fs.writeFileSync(path.join(store,digest),bytes)}
  await q('INSERT IGNORE INTO games(id,owner,listing) VALUES(?,0,?)',entry.id,JSON.stringify(entry))
  }
- await q('DELETE FROM sessions WHERE expires<NOW()')
+ let saving=false
+ async function maintain(){
+   if(saving)return
+   saving=true
+   try{await q('DELETE FROM sessions WHERE expires<NOW()');await backups.snapshot(db,base)}
+   catch(e){console.error(new Date().toISOString(),'snapshot error',e.code||e.message)}
+   finally{saving=false}
+ }
+ setInterval(maintain,3600000).unref();void maintain()
  app.listen(17808,'127.0.0.1',()=>console.log('Doodle API 0.1 online'))
 }
 start().catch(e=>{console.error(e.code||e.message);process.exit(1)})

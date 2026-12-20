@@ -157,6 +157,17 @@ int wmain(int argc,wchar_t** argv){
             auto save=desk.root()/(media.id+".sav");
             try {
                 switch(op){
+                case TraceCost:{
+                    b.u(profile);
+                    if(profile&&!media.id.empty()&&!a.bytes.empty()){
+                        ofstream trace("functions.tsv");trace<<"function\tcalls\texclusive_opcodes\n";
+                        while(a.at<a.bytes.size()){
+                            auto name=a.s();for(auto& ch:name)if((unsigned char)ch<32)ch='_';
+                            auto calls=a.get<uint64_t>();auto ops=a.get<uint64_t>();
+                            trace<<"doo:"<<name<<"\t"<<calls<<"\t"<<ops<<"\n";
+                        }
+                    }
+                    break;}
                 case RadioOp:if(!media.id.empty())throw runtime_error("firmware");radios.process(a,b,audio);break;
                 case ShopOp:if(!media.id.empty())throw runtime_error("firmware");storeJob.process(a,b,gpu);break;
                 case DeskOp:if(!media.id.empty())throw runtime_error("firmware");desk.handle(a,b);break;
@@ -187,7 +198,7 @@ int wmain(int argc,wchar_t** argv){
                     gpu.reset();disk.install(media.id,updateHash);updateHash.clear();
                     log<<"reload ok "<<media.id<<"\n";break;}
                 case PauseTime:idle=a.get<double>();break;
-                case Leave:{swallowHome=false;if(a.bytes.size()>=4&&a.bytes[0]==0&&a.bytes[1]==0){error_code ec;fs::remove(desk.root()/"running.dat",ec);}report();b.put(idle);idle=0;log<<frame<<" home status="<<a.u()<<endl;audio.stopMusic();media.id.clear();paused=false;audio.pause(false);resetTiming();gpu.reset();doodle::platform::AudioEvent e;e.kind=decltype(e.kind)::Stop;audio.submit(e);break;}
+                case Leave:{swallowHome=false;if(a.bytes.size()>=4&&a.bytes[0]==0&&a.bytes[1]==0){error_code ec;fs::remove(desk.root()/"running.dat",ec);}report();b.put(idle);idle=0;log<<frame<<" home status="<<a.u()<<endl;audio.stopMusic();audio.environment(0,0);media.id.clear();paused=false;audio.pause(false);resetTiming();gpu.reset();doodle::platform::AudioEvent e;e.kind=decltype(e.kind)::Stop;audio.submit(e);break;}
                 case SaveRead:case SaveWrite:if(media.id.empty())throw runtime_error("namespace");
                     if(op==SaveRead)b.bytes=readRecord(save);else {persist(save,a.bytes);log<<"save "<<media.id<<" "<<a.bytes.size()<<endl;}break;
                 case GetConfig:try{b.bytes=readRecord(desk.root()/"system.cfg");}catch(...){b.bytes="bad";}break;
@@ -211,6 +222,10 @@ int wmain(int argc,wchar_t** argv){
                 case Exists:{doodle::platform::Bytes data;b.u(media.read(a.s(),data));break;}
                 case Measure:{auto s=a.s();b.put(gpu.measure(s,a.get<double>()));break;}
                 case Heightmap:{vector<Value> args{Value(a.s())};b.val(gpu.three("heightmap_read",args));break;}
+                case EnvironmentAudio:{
+                    auto send=a.get<double>(),speed=a.get<double>();
+                    if(!isfinite(send)||!isfinite(speed))throw runtime_error("Invalid audio environment");
+                    audio.environment(send,speed);break;}
                 case Audio:{
                     doodle::platform::AudioEvent e;e.kind=decltype(e.kind)(a.u());e.asset=a.s();e.value=a.get<double>();e.durationSeconds=clamp(a.get<double>(),0.,30.);
                     e.x=a.get<double>();e.y=a.get<double>();e.z=a.get<double>();e.range=a.get<double>();e.loop=a.u();e.voiceId=a.u();
@@ -228,8 +243,27 @@ int wmain(int argc,wchar_t** argv){
                     gpu.begin(now);
                     while(a.at<a.bytes.size()-64){
                         auto c=a.get<Draw>();
-                        if(c.kind==Image)++sprites;
-                        if(c.kind==ThreeD){auto name=a.s();if(name.rfind("draw_",0)==0)++meshes;vector<Value> args;for(unsigned n=a.u();n;n--)args.push_back(a.readVal());gpu.three(name,args);}
+                        if(c.kind==AtlasBatch){
+                            auto file=a.s();if(c.color>16384||sprites>16384-c.color)throw runtime_error("Sprite budget");
+                            sprites+=c.color;gpu.atlas(a,file,c.color);continue;
+                        }
+                        if(c.kind==VoxelBatch){
+                            unsigned n=a.u();if(n>256||c.color>32768||meshes+c.color>32768)throw runtime_error("voxel budget");
+                            vector<vector<Value>> mats(n);
+                            for(auto& args:mats){
+                                string path=a.s();bool model=path.size()>4&&path.substr(path.size()-4)==".obj";
+                                args={model?Value(path):Value(0.),Value(Vec3{}),Value(Vec3{}),Value(1.),Value(double(0xffffff))};
+                                if(!model)args.emplace_back(path);
+                            }
+                            for(unsigned k=0;k<c.color;k++){
+                                unsigned pos=a.u();auto& args=mats.at(a.get<uint8_t>());
+                                args[1]=Vec3{(pos&1023)+.5,(pos>>20)+.5,((pos>>10)&1023)+.5};
+                                gpu.three("draw_mesh",args);
+                            }
+                            meshes+=c.color;continue;
+                        }
+                        if(c.kind==Image&&++sprites>16384)throw runtime_error("Sprite budget");
+                        if(c.kind==ThreeD){auto name=a.s();if(name.rfind("draw_",0)==0&&++meshes>32768)throw runtime_error("3D budget");vector<Value> args;for(unsigned n=a.u();n;n--)args.push_back(a.readVal());gpu.three(name,args);}
                         else gpu.draw(c,(c.kind==Image||c.kind==Text)?a.s():string());
                     }
                     string cap=captures.count(frame)?captures[frame]:"";if(controls.shot){
@@ -242,7 +276,7 @@ int wmain(int argc,wchar_t** argv){
                         char buf[192];
                         snprintf(buf,sizeof buf,"%.1f FPS    %.1f ms     Step %.1f     Draw %.1f     Host %.1f ms",avFrame?1000/avFrame:0,avFrame,avLogic,avCmd,avVideo);
                         gpu.draw(label,buf);label.y=81;label.h=14;label.color=0xfff8e3;
-                        snprintf(buf,sizeof buf,"3D  %u     Tri  %u     Sprites  %u     VirtIO  %.1f KiB     F4  Pause",meshes,gpu.triangles(),sprites,a.bytes.size()/1024.);
+                        snprintf(buf,sizeof buf,"3D %u    Tri %u    Sprites %u    Tex %.1f/32 MiB    Audio %u/32",meshes,gpu.triangles(),sprites,gpu.textureBytes()/1048576.,audio.voiceCount());
                         gpu.draw(label,buf);
                     }
                     gpu.present(cap);

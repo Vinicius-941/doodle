@@ -47,11 +47,22 @@ static Value drawVoxels(Instance&,Args& a) {
     double ty=tan(fov*3.141592653589793/360.), tx=ty*16/9;
     // Bounding sphere of a unit cube against the four unnormalized side planes.
     double px=sqrt(.75*(1+tx*tx)), py=sqrt(.75*(1+ty*ty));
+    if(!isfinite(eye.x)||!isfinite(eye.y)||!isfinite(eye.z))throw runtime_error("voxel camera");
     int count=0;
-    for(int z=0;z<w;z++){
+    Draw batch{VoxelBatch};
+    auto cursor=screen->bytes.size();
+    screen->put(batch);
+    if(materials.size()>256)throw runtime_error("voxel materials");
+    screen->u(materials.size());
+    for(auto& mat:materials){
+        auto& path=std::get<string>(mat);if(path.size()>512)throw runtime_error("voxel texture");
+        screen->s(path);
+    }
+    auto bound=[w](double v){return int(clamp(floor(v),0.,double(w)));};
+    for(int z=bound(eye.z-r);z<bound(eye.z+r+1);z++){
         double dz=z+.5-eye.z;
         if(abs(dz)>=r)continue;
-        for(int x=0;x<w;x++){
+        for(int x=bound(eye.x-r);x<bound(eye.x+r+1);x++){
             double dx=x+.5-eye.x;
             if(dx*dx+dz*dz>=r*r)continue;
             for(const auto& cell:voxelArray(columns[z*w+x])){
@@ -65,16 +76,13 @@ static Value drawVoxels(Instance&,Args& a) {
                 Vec3 delta{dx,dy,dz};
                 double depth=delta.dot(f);
                 if(depth<-.867 || abs(delta.dot(side))>depth*tx+px || abs(delta.dot(up))>depth*ty+py)continue;
-                const auto& mat=std::get<string>(materials.at((code>>6)&255));
-                bool obj=mat.size()>4 && mat.compare(mat.size()-4,4,".obj")==0;
-                screen->put(Draw{ThreeD});screen->s("draw_mesh");screen->u(obj?5:6);
-                if(obj)screen->val(mat);else screen->val(0.);
-                screen->val(Vec3{x+.5,y+.5,z+.5});screen->val(Vec3{});
-                screen->val(1.);screen->val(double(0xffffff));
-                if(!obj)screen->val(mat);
+                unsigned material=(code>>6)&255;
+                if(material>=materials.size()||count>=32768)throw runtime_error("voxel budget");
+                screen->u(unsigned(x)|(unsigned(z)<<10)|(unsigned(y)<<20));screen->put(uint8_t(material));
                 ++count;
             }
         }
     }
+    batch.color=count;memcpy(&screen->bytes[cursor],&batch,sizeof batch);
     return Value(double(count));
 }

@@ -1,5 +1,6 @@
 // Portable VM natives backed only by injected platform services.
 #pragma once
+#include <cmath>
 
 #include "platform_services.h"
 #include "program_context.h"
@@ -61,6 +62,41 @@ inline void registerRuntimeBindings(VM& vm, ProgramContextProvider currentContex
         if (!saves->write(currentContext().saveNamespace(), encodeSave(values)))
             throw std::runtime_error("não foi possível gravar o save");
         return Value();
+    });
+    vm.addNative("save_batch",[saveRead,saves,currentContext](Instance&,std::vector<Value>& args){
+        if(args.empty()||args.size()%2)throw std::runtime_error("save_batch: pares chave, valor");
+        auto values=saveRead();
+        for(size_t i=0;i<args.size();i+=2)values[toString(args[i])]=args[i+1];
+        if(!saves->write(currentContext().saveNamespace(),encodeSave(values)))throw std::runtime_error("save_batch");
+        return Value();
+    });
+    vm.addNative("save_indexed",[saveRead,saves,currentContext](Instance&,std::vector<Value>& args){
+        // Preserve the last write per index while retaining legacy prefix0..N and prefixs.
+        auto values=saveRead();auto prefix=toString(args.at(0)),key=prefix+"s";
+        double radix=std::get<double>(args.at(1));
+        if(!(radix>=1&&radix<=65536&&std::floor(radix)==radix))throw std::runtime_error("save_indexed: base");
+        std::map<unsigned,double> latest;
+        auto collect=[&](const Value& v){
+            if(auto x=std::get_if<double>(&v);x&&*x>=0&&*x<=4294967295.&&*x==std::floor(*x))latest[unsigned(*x/radix)]=*x;
+        };
+        auto count=values.find(key);
+        double n=count==values.end()?0:std::get<double>(count->second);
+        if(!(n>=0&&n<=262144&&n==std::floor(n)))throw std::runtime_error("save_indexed: registros");
+        for(unsigned i=0;i<n;i++){
+            auto at=values.find(prefix+std::to_string(i));if(at==values.end())continue;
+            collect(at->second);if(args.size()>2)values.erase(at);
+        }
+        if(args.size()>2){
+            collect(args[2]);unsigned i=0;
+            for(auto& item:latest)values[prefix+std::to_string(i++)]=Value(item.second);
+            if(i>262144)throw std::runtime_error("save_indexed: limite");
+            values[key]=Value(double(i));
+            if(!saves->write(currentContext().saveNamespace(),encodeSave(values)))throw std::runtime_error("save_indexed");
+            return Value(double(i));
+        }
+        auto list=std::make_shared<Array>();list->reserve(latest.size());
+        for(auto& item:latest)list->emplace_back(item.second);
+        return Value(list);
     });
     vm.addNative("game_save_data", [saves, currentContext](Instance&, std::vector<Value>& args) {
         if (args.empty() || !std::holds_alternative<std::string>(args[0]))
