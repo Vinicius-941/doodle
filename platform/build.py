@@ -47,4 +47,5 @@ if 'host' in targets:
     run([gcc/'bin/windres.exe','-Isimulator','simulator/doodle.rc','out/icon.o'])
     build('doodle.exe',vm+['sdk/obj.cpp','sdk/wav.cpp','simulator/linux_audio.cpp','simulator/linux_render3d.cpp','platform/host/qemu_link.cpp','platform/host/disk.cpp','platform/host/gpu.cpp','platform/host/main.cpp'],['out/icon.o','-municode','-lwlanapi','-lbthprops','-lshell32','-lws2_32','-lbcrypt','-lopengl32','-lSDL2_image','-lSDL2_ttf','-lSDL2'])
 if 'sdk' in targets:
+    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo','/nowarn:0649',r'/out:out\gltf.exe','/r:System.Web.Extensions.dll',r'/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll',r'/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll',r'platform\sdk\Gltf.cs'])
     build('doo-tool.exe',vm+['sdk/physics.cpp','doo-compiler/compiler.cpp','tools/doo_tool.cpp'],['-municode','-static'])

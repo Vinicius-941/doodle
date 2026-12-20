@@ -132,6 +132,12 @@ function Publish-LocalGame([string]$Id,[string]$Bytecode) {
 try {
     $packages=Join-Path $console 'packages.exe'
     . (Join-Path $kit 'analysis.ps1')
+    if($Action -eq 'gltf'){
+        if($Model -eq '2d'){$Model='0'}
+        & (Join-Path $kit 'gltf.exe') $projectPath $Model $GameId $Slot
+        exit $LASTEXITCODE
+    }
+    if($Action -eq 'help'){Write-Host '  doo gltf arquivo.glb [indice] | doo version'}
     if($Action -eq 'version'){ & $compiler --version;exit $LASTEXITCODE }
     if($Action -eq 'storefront'){ & $packages shelf $projectPath; exit $LASTEXITCODE }
     if($Action -eq 'help'){ Write-Host '  doo storefront pasta-com-jogos-dgame' }
@@ -152,7 +158,20 @@ try {
         & $compiler --test $projectPath $console
         exit $LASTEXITCODE
     }
-    if ($Action -eq 'lint') { $Action='check' }
+    if ($Action -eq 'lint') {
+        foreach($src in Sources $projectPath){
+            $n=0
+            foreach($ln in [IO.File]::ReadAllLines($src.FullName,$utf8)){
+                $n++
+                $warning=''
+                if($ln -cmatch '^\s*(var|const)\s+(\w+)\s*=\s*\2\s*$'){$warning='D101 inicializacao com o proprio nome'}
+                if($ln -match '^\s*if\s*\(\s*(true|false)\s*\)'){$warning='D102 condicao constante'}
+                if($ln -match '^\s*while\s*\(\s*true\s*\)\s*\{\s*\}'){$warning='D103 loop vazio infinito'}
+                if($warning){Write-Warning "$($src.FullName):$n $warning"}
+            }
+        }
+        $Action='check'
+    }
     if ($Action -eq 'fmt') {
         foreach($file in Get-ChildItem -LiteralPath $projectPath -File | Where-Object Extension -eq '.doo'){
             $original=[IO.File]::ReadAllText($file.FullName,[Text.UTF8Encoding]::new($false,$true))

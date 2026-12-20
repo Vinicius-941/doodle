@@ -1,4 +1,15 @@
-# Doodle 0.9.6 experimental · Build local para Windows x64
+# Doodle 0.9.7 · Windows x64
+
+## Retomar uma partida
+
+Abra HOME e aguarde o menu antes de fechar a janela. Ao iniciar novamente o mesmo jogo no mesmo perfil, o console tenta recuperar os objetos e campos Doo, inclusive vetores, listas, estruturas e referências compartilhadas. Continuar ou confirmar Sair do jogo descarta o ponto temporário. O carregamento consome o ponto uma vez. Mudanças no bytecode ou no save invalidam a retomada. O limite é 8 MiB serializados, com profundidade até 80 e espaço disponível na RAM do jogo. O modo watch e o depurador não restauram a cena. Continue salvando normalmente. Áudio, relógios, recursos nativos e estado interno de física não fazem parte da cena.
+
+## Envio automático opcional
+
+Requer o servidor local com API 0.1.1 deste pacote D. Atualize o código do servidor preservando a configuração e o banco existentes e reinicie o serviço. Vincule o perfil e envie ou baixe o save manualmente pela tela Progresso para estabelecer uma base por jogo. Na pasta do console execute `packages.exe cloud on profile` para ativar ou `packages.exe cloud off profile` para desativar no perfil atual.
+
+Ao voltar à biblioteca, o console tenta enviar o save alterado em segundo plano. Se a cópia remota mudou, a API recusa a substituição. A próxima saída tenta novamente. Para resolver divergências, exporte uma cópia local antes de escolher Enviar ou Baixar manualmente. Não há download automático.
+
 
 Extraia a pasta inteira em um local com permissão de escrita. Abra **doodle.exe** e aguarde o Linux iniciar. A janela usa OpenGL. Em caso de falha, consulte failure.log, boot.log, qemu.log e console.log nessa pasta. Não execute a partir do visualizador de ZIP.
 

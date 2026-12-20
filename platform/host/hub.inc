@@ -1,4 +1,7 @@
+#include <future>
 struct Desk {
+    std::future<int> task;
+    unsigned taskCode=0;
     int who=0;
     bool interrupted=false;
     fs::path root() const {return who?fs::path("saves")/("p"+to_string(who)):fs::path("saves");}
@@ -64,15 +67,25 @@ struct Desk {
             if(cmd==22){if(fs::exists(file))fs::remove(file);else persist(file,"on");}
             b.u(fs::exists(file));return;
         }
+        if(cmd==23){
+            if(!task.valid())throw runtime_error("Operação ausente");
+            if(task.wait_for(chrono::milliseconds(0))!=future_status::ready){b.u(0);return;}
+            int status=task.get();if(status)throw runtime_error("Confira a conta e a conexão com o portal.");
+            b.u(1);
+            if(taskCode==15){ifstream file(root()/"link.txt");string code;file>>code;b.s(code);}
+            return;
+        }
         if(cmd>=15&&cmd<=19){
+            if(task.valid())throw runtime_error("Operação em andamento");
             if(id.empty())id="profile";
             if(!doodle::ProgramContext::validProgramId(id))throw runtime_error("ID");
             auto whoNow=readRecord("saves/player.cfg");
             if((whoNow.empty()?0:whoNow[0]-'0')!=who)throw runtime_error("Perfil alterado");
             auto exe=fs::absolute("packages.exe").wstring();wstring key(id.begin(),id.end());
-            if(_wspawnl(_P_WAIT,exe.c_str(),exe.c_str(),L"cloud",to_wstring(cmd).c_str(),key.c_str(),(wchar_t*)nullptr)!=0)
-                throw runtime_error("Confira a conta e a conexão com o portal.");
-            if(cmd==15){ifstream file(root()/"link.txt");string code;file>>code;b.s(code);}
+            taskCode=cmd;
+            task=async(launch::async,[exe,key,cmd](){
+                return int(_wspawnl(_P_WAIT,exe.c_str(),exe.c_str(),L"cloud",to_wstring(cmd).c_str(),key.c_str(),(wchar_t*)nullptr));
+            });
             return;
         }
         if(!doodle::ProgramContext::validProgramId(id))throw runtime_error("ID");

@@ -28,7 +28,7 @@ partial class Packages {
     var q=(HttpWebRequest)WebRequest.Create(new Uri(endpoint,"api/"+path));q.AllowAutoRedirect=false;q.Timeout=22000;q.ReadWriteTimeout=22000;
     if(endpoint.IsLoopback)q.Proxy=null;
     if(token!="")q.Headers["Authorization"]="Bearer "+token;
-    if(key!="")q.Headers["X-Device-Key"]=key;
+    if(key!="")q.Headers[path.StartsWith("sync/")?"X-Doodle-Base":"X-Device-Key"]=key;
     if(upload!=null){
        string sep="doodle"+Guid.NewGuid().ToString("N");
        byte[] start=utf.GetBytes("--"+sep+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"game.dsave\"\r\nContent-Type: application/octet-stream\r\n\r\n"),end=utf.GetBytes("\r\n--"+sep+"--\r\n");
@@ -40,6 +40,9 @@ partial class Packages {
        Check(reply.StatusCode==HttpStatusCode.OK,"Servidor indisponível");
        var buf=new byte[32768];for(int n;(n=stream.Read(buf,0,buf.Length))>0;){Check(data.Length+n<=34000000,"Arquivo grande demais");data.Write(buf,0,n);}return data.ToArray();
     }
+ }
+ static string SyncHash(byte[] bytes){
+    using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
  }
  static void Cloud(string op,string game){
     ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
@@ -54,11 +57,26 @@ partial class Packages {
        Check(p.ContainsKey("key"),"Aguardando autorização");WriteKey(auth,(string)p["key"]);File.Delete(code);File.Delete(pending);return;
     }
     if(op=="19"){File.Delete(auth);File.Delete(pending);File.Delete(code);return;}
+    var flag=Path.Combine(dir,"autosync.cfg");
+    if(op=="off"){File.Delete(flag);return;}
     string token=ReadKey(auth);Check(token.Length==64,"Perfil sem vínculo");Id(game);
+    if(op=="on"){File.WriteAllText(flag,"1");return;}
+    string stamp=Path.Combine(dir,game+"."+SyncHash(utf.GetBytes(token)).Substring(0,16)+".sync");
     string tmp=Path.Combine(dir,Guid.NewGuid().ToString("N")+".dsave");
     try{
-       if(op=="17"){Save(new[]{"save","export",game,tmp,"default"});RequestCloud("save/"+game,token,"",tmp);}
-       else if(op=="18"){File.WriteAllBytes(tmp,RequestCloud("save/"+game,token,"",null));Save(new[]{"save","import",game,tmp,"default","--replace"});}
+       if(op.StartsWith("auto")){
+          if(!File.Exists(flag)||!File.Exists(stamp)||Path.GetFullPath(dir)!=Path.GetFullPath(Path.Combine(root,"saves",op.Substring(4))))return;
+          var prior=File.ReadAllLines(stamp);if(prior.Length!=2)return;
+          var raw=Payload(Path.Combine(dir,game+".sav"));var digest=SyncHash(raw);
+          if(digest==prior[1])return;
+          Save(new[]{"save","export",game,tmp,"default"},dir);
+          Check(IdentityDir()==dir,"Perfil alterado");
+          RequestCloud("sync/"+game,token,prior[0],tmp);
+          File.WriteAllLines(stamp,new[]{SyncHash(File.ReadAllBytes(tmp)),digest});return;
+       }
+       if(op=="17"){Save(new[]{"save","export",game,tmp,"default"},dir);RequestCloud("save/"+game,token,"",tmp);}
+       else if(op=="18"){File.WriteAllBytes(tmp,RequestCloud("save/"+game,token,"",null));Save(new[]{"save","import",game,tmp,"default","--replace"},dir);}
+       if(op=="17"||op=="18")File.WriteAllLines(stamp,new[]{SyncHash(File.ReadAllBytes(tmp)),SyncHash(Payload(Path.Combine(dir,game+".sav")))});
     }finally{File.Delete(tmp);}
  }
  static void RefreshInstalled(){

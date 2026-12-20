@@ -69,6 +69,7 @@ for file in P('platform/web08').iterdir():
 cp('platform/sdk/doo.cmd',d)
 cp('sdk/prefabs',d/'sdk/prefabs')
 cp('out/doo-tool.exe',d/'sdk')
+cp('out/gltf.exe',d/'sdk')
 cp('platform/host/manifest.ps1',d/'sdk')
 for folder in (u,d):
     name='Doodle-'+version+'-'+folder.name

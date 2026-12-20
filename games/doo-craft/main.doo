@@ -248,6 +248,10 @@ function savePlayer() {
     save_batch("px", position.x, "py", position.y, "pz", position.z, "yaw", yaw, "pitch", pitch, "selected", selected)
 }
 
+function on_suspend() {
+    if (stage == 4) { savePlayer() }
+}
+
 function pause(value) {
     paused = value
     menu.visible = value

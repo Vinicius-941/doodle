@@ -13,7 +13,17 @@ string tabName(int i){
 }
 bus::Packet request(unsigned cmd,string id=""){
     bus::Packet p;p.u(cmd);p.s(id);p.u(slot);
-    return console::rpc(bus::DeskOp,p);
+    auto reply=console::rpc(bus::DeskOp,p);
+    if(cmd<15||cmd>19)return reply;
+    bus::Packet poll;poll.u(23);poll.s("");
+    for(;;){
+        clear(c.paper);image(icon("globe"),320,121,80,80);
+        text(cmd==17?tr("Enviando progresso","Uploading save"):cmd==18?tr("Baixando progresso","Downloading save"):tr("Conectando ao portal","Connecting to portal"),320,190,23,c.ink);
+        pill(166,251,308,8,4,c.shade);pill(cfg.reduce?273:273+104*std::sin(now*3),251,94,8,4,c.accent);
+        console::present();usleep(40000);console::tick();
+        auto status=console::rpc(bus::DeskOp,poll);
+        if(status.u()){pressed=0;s.waitRelease=true;return status;}
+    }
 }
 void toast(string n){note=n;noteUntil=now+2.2;}
 void openTab();

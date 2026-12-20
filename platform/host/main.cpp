@@ -198,7 +198,33 @@ int wmain(int argc,wchar_t** argv){
                     gpu.reset();disk.install(media.id,updateHash);updateHash.clear();
                     log<<"reload ok "<<media.id<<"\n";break;}
                 case PauseTime:idle=a.get<double>();break;
-                case Leave:{swallowHome=false;if(a.bytes.size()>=4&&a.bytes[0]==0&&a.bytes[1]==0){error_code ec;fs::remove(desk.root()/"running.dat",ec);}report();b.put(idle);idle=0;log<<frame<<" home status="<<a.u()<<endl;audio.stopMusic();audio.environment(0,0);media.id.clear();paused=false;audio.pause(false);resetTiming();gpu.reset();doodle::platform::AudioEvent e;e.kind=decltype(e.kind)::Stop;audio.submit(e);break;}
+                case Leave:{swallowHome=false;
+                    if(fs::exists(desk.root()/"autosync.cfg")&&fs::exists(save)&&doodle::ProgramContext::validProgramId(media.id)){
+                        auto exe=fs::absolute("packages.exe").wstring();
+                        wstring key(media.id.begin(),media.id.end()),op=L"auto";
+                        if(desk.who)op+=L"p"+to_wstring(desk.who);
+                        _wspawnl(_P_DETACH,exe.c_str(),exe.c_str(),L"cloud",op.c_str(),key.c_str(),(wchar_t*)nullptr);
+                    }
+                    if(a.bytes.size()>=4&&a.bytes[0]==0&&a.bytes[1]==0){error_code ec;fs::remove(desk.root()/"running.dat",ec);}report();b.put(idle);idle=0;log<<frame<<" home status="<<a.u()<<endl;audio.stopMusic();audio.environment(0,0);media.id.clear();paused=false;audio.pause(false);resetTiming();gpu.reset();doodle::platform::AudioEvent e;e.kind=decltype(e.kind)::Stop;audio.submit(e);break;}
+                case CheckpointRead:case CheckpointWrite:{
+                    if(media.id.empty())throw runtime_error("namespace");
+                    auto path=desk.root()/(media.id+".resume");
+                    try{
+                        auto data=readRecord(save);uint64_t h=14695981039346656037ULL;
+                        for(unsigned char ch:data)h=(h^ch)*1099511628211ULL;
+                        if(op==CheckpointWrite){
+                            if(a.bytes.empty())persist(path,"");
+                            else if(a.bytes.size()<=8*1024*1024){Packet p;p.put(h);p.bytes+=a.bytes;persist(path,p.bytes);}
+                        }else{
+                            Packet p{readRecord(path)};
+                            if(!p.bytes.empty()){
+                                persist(path,"");
+                                if(p.get<uint64_t>()==h)b.bytes=p.bytes.substr(8);
+                            }
+                        }
+                    }catch(const exception& e){log<<"checkpoint "<<e.what()<<endl;}
+                    break;
+                }
                 case SaveRead:case SaveWrite:if(media.id.empty())throw runtime_error("namespace");
                     if(op==SaveRead)b.bytes=readRecord(save);else {persist(save,a.bytes);log<<"save "<<media.id<<" "<<a.bytes.size()<<endl;}break;
                 case GetConfig:try{b.bytes=readRecord(desk.root()/"system.cfg");}catch(...){b.bytes="bad";}break;

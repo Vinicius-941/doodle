@@ -16,7 +16,7 @@ bool quickMenu(){
             text(tr("Suspenso em memória","Suspended in memory"),320,183,21,0xfff2c7);
             text(tr("Mantenha o console aberto","Keep the console open"),320,222,16,0xe6c781);
         }else if(exitPrompt){
-            if(down(BTN_A))return false;
+            if(down(BTN_A)){rpc(bus::CheckpointWrite,bus::Packet{});return false;}
             if(down(BTN_B)||down(BTN_HOME))exitPrompt=false;
             clear(c.paper);
             text(tr("Sair da partida?","End the session?"),320,102,size(30,34),c.ink);

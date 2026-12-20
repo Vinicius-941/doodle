@@ -105,6 +105,16 @@ app.post('/api/mod/:id',admin,async(r,s)=>{
  }
  await q('UPDATE proposals SET status=? WHERE id=?',r.body.allow?'published':'rejected',p.id);s.json({ok:true})
 })
+app.post('/api/sync/:id',auth,limit(12),upload(33),async(r,s)=>{
+ const file=r.file?.path;check(file)
+ try{
+  const g=await game(r.params.id),base=r.get('X-Doodle-Base')
+  check(/^[a-f0-9]{64}$/.test(base||''));await verify(file,g.id)
+  const hash=sha(fs.readFileSync(file));fs.copyFileSync(file,path.join(store,hash))
+  const result=await q('UPDATE progress SET digest=? WHERE member=? AND game=? AND digest=?',hash,r.user.id,g.id,base)
+  check(result.affectedRows===1,'Conflito de saves',409);s.json({ok:true})
+ }finally{fs.rmSync(file,{force:true})}
+})
 app.post('/api/save/:id',auth,limit(12),upload(33),async(r,s)=>{
  const file=r.file?.path;check(file)
  try{const g=await game(r.params.id);await verify(file,g.id)

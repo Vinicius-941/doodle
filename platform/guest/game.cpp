@@ -111,6 +111,7 @@ static void setupVideo(VM& vm,int scale) {
     }
     vm.addNative("heightmap_read",[](Instance&,Args&a){return query(Heightmap,toString(a.at(0))).readVal();});
 }
+#include "checkpoint.inc"
 void runDoo(){
     GameIO io;
     VM vm;
@@ -198,13 +199,22 @@ void runDoo(){
         scene.push_back(inst);vm.call(*inst,"create");return Value(Ref{inst});
     });
     ostringstream output;CommandIn commands;commands.output=&output;istream input(&commands);
+    uint64_t buildId=14695981039346656037ULL;
     if(debugging)attachInteractiveDebugger(vm,input,output);
     {
         auto code=query(Enter,active);
+        for(unsigned char ch:code.bytes)buildId=(buildId^ch)*1099511628211ULL;
         auto defs=loadBytecode(code.bytes,vm,false,active);
         for(auto& d:defs)objects[d->name]=d;
         if(defs.empty())throw runtime_error("empty game");
-        auto root=vm.instantiate(defs.front());scene.push_back(root);vm.call(*root,"create");
+        Packet saved;if(!debugging&&!watch)saved=rpc(CheckpointRead);
+        if(!debugging&&!watch&&!saved.bytes.empty()&&saved.get<uint64_t>()==buildId){
+            Checkpoint c(scene);c.p=std::move(saved);
+            auto count=c.p.u();if(!count||count>65536)throw runtime_error("checkpoint count");
+            while(count--){auto inst=vm.instantiate(objects.at(c.p.s()));inst->alive=c.p.u()!=0;scene.push_back(inst);}
+            for(auto& inst:scene)for(auto& v:inst->fields)v=c.read();
+            if(scene.front()->def->funcIndex.count("on_resume"))vm.call(*scene.front(),"on_resume");
+        }else{auto root=vm.instantiate(defs.front());scene.push_back(root);vm.call(*root,"create");}
     }
     ui::pressed=0;ui::held=0;
     tick();
@@ -273,7 +283,16 @@ void runDoo(){
         }
         if(paused){
             double pauseStart=clockNow();
+            if(scene.front()->def->funcIndex.count("on_suspend"))vm.call(*scene.front(),"on_suspend");
+            if(!debugging&&!watch)try{
+                Checkpoint c(scene);c.p.put(buildId);c.p.u(scene.size());
+                for(auto& inst:scene){c.p.s(inst->def->name);c.p.u(inst->alive);}
+                for(auto& inst:scene)for(auto& v:inst->fields)c.write(v);
+                if(c.p.bytes.size()<=8*1024*1024)rpc(CheckpointWrite,std::move(c.p));
+            }catch(const exception&){Packet msg;msg.s("Checkpoint unavailable");rpc(Log,msg);}
             if(!ui::quickMenu()){pauseSeconds+=clockNow()-pauseStart;break;}
+            rpc(CheckpointWrite);
+            if(scene.front()->def->funcIndex.count("on_resume"))vm.call(*scene.front(),"on_resume");
             ui::held&=~(1u<<BTN_HOME);
             pauseSeconds+=clockNow()-pauseStart;ui::pressed=0;tick();ui::dt=.016;continue;
         }

@@ -120,7 +120,7 @@ partial class Packages {
    Safe(file);Check(new FileInfo(file).Length<=33554440,"Save grande demais");
    using(var f=new BinaryReader(File.OpenRead(file))){ulong h=f.ReadUInt64();var b=f.ReadBytes(33554432);Check(h==Sum(b),"Save danificado");return b;}
  }
- static void Save(string[] a){
+ static void Save(string[] a,string expectedDir=null){
    var id=Id(a[2]);string file=Path.GetFullPath(a[3]);string dir=Path.Combine(root,"saves");Directory.CreateDirectory(dir);Safe(dir);
    string player=Path.Combine(dir,"player.cfg");
    if(File.Exists(player)){
@@ -128,6 +128,7 @@ partial class Packages {
      Check(data.Length==1&&data[0]>='0'&&data[0]<='7',"Perfil inválido");
      if(data[0]!='0'){dir=Path.Combine(dir,"p"+(char)data[0]);Directory.CreateDirectory(dir);Safe(dir);}
    }
+   Check(expectedDir==null||expectedDir==dir,"Perfil alterado");
    string slot=a.Length>4?Id(a[4]):"default";
    string path=Path.Combine(dir,id+(slot=="default"?"":"."+slot)+".sav");
    Check(file.EndsWith(".dsave",StringComparison.OrdinalIgnoreCase),"Use .dsave");

@@ -158,6 +158,8 @@ struct FieldDecl {
 struct Parsed {
     std::string name, parent, file;
     std::map<std::string,int> requirements;
+    std::vector<std::string> contracts;
+    std::map<std::string,std::map<std::string,int>> interfaces;
     std::map<std::string,double> enumValues;
     bool exported=false;
     std::map<std::string, std::pair<std::string,int>> imports;
@@ -504,6 +506,39 @@ struct Codegen {
         for(auto a=chain.rbegin();a!=chain.rend();++a)for(auto& d:(*a)->fields)if(d.name==name)return d.annotation;
         return {};
     }
+    std::string infer(const Node* e){
+        if(!e)return "nil";
+        if(e->kind==K::Lit){
+            static const char* types[]={"nil","bool","number","string","array","vec3","ref","record"};
+            return types[e->value.index()];
+        }
+        if(e->kind==K::Name){int i=local(e->text);if(i>=0)return checks[i];}
+        if(e->kind==K::Array)return "array";
+        if(e->kind==K::Struct)return "record";
+        if(e->kind==K::Binary){
+            auto& op=e->text;
+            if(op=="=="||op=="!="||op=="<"||op==">"||op==">="||op=="<=")return "bool";
+            if(op=="+"||op=="-"||op=="*"||op=="/"||op=="%"){
+                auto l=infer(e->kids[0].get()),r=infer(e->kids[1].get());
+                if(l=="number"&&r==l)return l;
+                if(op=="+"&&l=="string"&&r==l)return l;
+            }
+        }
+        return {};
+    }
+    void staticCheck(std::string t,const Node* e){
+        if(t.empty()||t=="any")return;
+        auto got=infer(e);
+        if(got.empty()||got=="any"||got.back()=='?')return;
+        if(t.back()=='?'){if(got=="nil")return;t.pop_back();}
+        if(t.rfind("array<",0)==0&&got.rfind("array",0)==0){
+            if(e&&e->kind==K::Array)for(auto& k:e->kids)staticCheck(t.substr(6,t.size()-7),k.get());
+            return;
+        }
+        if(t=="array"&&got.rfind("array<",0)==0)return;
+        if(t=="record"&&got=="fn")return;
+        if(t!=got)throw err("tipo esperado: "+t+", recebido: "+got);
+    }
     void check(const std::string& t){
         if(!t.empty()&&t!="any"){emit(OP_CONST,constant(Value(t)));native("__typed",2);}
     }
@@ -545,6 +580,7 @@ struct Codegen {
         }
         case K::Var: {
             if (n->kids.empty()) emit(OP_NIL); else expr(n->kids[0].get());
+            staticCheck(n->annotation,n->kids.empty()?nullptr:n->kids[0].get());
             check(n->annotation);int slot=declare(n->text);checks[slot]=n->annotation;if(auto v=std::get_if<bool>(&n->value);v&&*v)immutable.insert(slot);emit(OP_SET_LOCAL,slot);  // declared after the initializer: `var x = x` reads the outer x
             break;
         }
@@ -655,7 +691,7 @@ struct Codegen {
         }
         case K::Return:
             if (n->kids.empty()) emit(OP_NIL); else expr(n->kids[0].get());
-            check(resultType);emit(OP_RET);
+            staticCheck(resultType,n->kids.empty()?nullptr:n->kids[0].get());check(resultType);emit(OP_RET);
             break;
         default: throw err("isso não é um comando");
         }
@@ -735,6 +771,7 @@ struct Codegen {
 
     void assign(const Node* n) {
         Node* target = n->kids[0].get();
+        if(target->kind==K::Name&&n->text=="="&&local(target->text)>=0)staticCheck(checks[local(target->text)],n->kids[1].get());
         if(target->kind==K::Name&&immutable.count(local(target->text)))throw err("constante não pode ser reatribuída: "+target->text);
         std::string op = n->text.substr(0, n->text.size() - 1);  // "+=" -> "+", "=" -> ""
         const Node* base = target->kind == K::Member ? target->kids[0].get() : target;
@@ -1027,7 +1064,7 @@ static Parsed parse(const SourceFile& src, const VM& vm) {
             throw ps.err("importação repetida: " + alias);
         ps.accept(";");
     }
-    std::map<std::string,std::map<std::string,int>> interfaces;
+    auto& interfaces=out.interfaces;
     while(ps.accept("interface")){
         auto id=ps.ident();auto& methods=interfaces[id];ps.expect("{");
         while(!ps.accept("}")){
@@ -1042,8 +1079,7 @@ static Parsed parse(const SourceFile& src, const VM& vm) {
     out.line = ps.t[ps.p - 1].line;
     if (ps.accept("extends")) out.parent = ps.ident();
     if(ps.accept("implements"))do{
-        auto key=ps.ident();if(!interfaces.count(key))throw ps.err("interface desconhecida: "+key);
-        for(auto& p:interfaces.at(key))out.requirements[p.first]=p.second;
+        out.contracts.push_back(ps.ident());
     }while(ps.accept(","));
 
     while (ps.peek().kind != Token::End) {
@@ -1247,7 +1283,23 @@ std::vector<std::shared_ptr<ObjectDef>> compileAll(const std::vector<SourceFile>
         }
         state=2;
     };
-    for(auto& module:parsed)visit(module);
+    for(auto& module:parsed){
+        visit(module);
+        for(auto& key:module.contracts){
+            const Parsed* src=module.interfaces.count(key)?&module:nullptr;
+            if(!src)for(auto& pair:module.imports){
+                auto it=all.find(pair.second.first);
+                if(it==all.end()||!it->second->interfaces.count(key))continue;
+                if(src&&src!=it->second)throw errorAt(module,module.line,"interface ambígua: "+key);
+                src=it->second;
+            }
+            if(!src)throw errorAt(module,module.line,"interface desconhecida: "+key);
+            for(auto& item:src->interfaces.at(key)){
+                auto inserted=module.requirements.emplace(item);
+                if(!inserted.second&&inserted.first->second!=item.second)throw errorAt(module,module.line,"assinaturas incompatíveis: "+item.first);
+            }
+        }
+    }
     for (const auto& module : parsed)
         for (const auto& dep : module.imports)
             if (!all.count(dep.second.first))
