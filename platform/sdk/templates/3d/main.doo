@@ -1,0 +1,34 @@
+object Mirante
+
+var angulo = 0.55
+var altura = 3
+var giro = 0
+var forma = 0
+var formas = [mesh_cube, mesh_sphere, mesh_cylinder]
+
+function create() {
+    frame_rate(0)
+}
+
+function step() {
+    angulo += direction_x() * delta_time * 1.8
+    altura = clamp(altura + direction_y() * delta_time * 3, 1.3, 7)
+    giro += delta_time * 42
+    if (button_check_pressed(btn_a)) {
+        forma = (forma + 1) % array_length(formas)
+        audio_play_tone(480 + 120 * forma, 65)
+    }
+    if (button_check_pressed(btn_b)) { instance_destroy() }
+}
+
+function draw() {
+    draw_clear(0xA7E5FA)
+    var olho = vec3(sin(angulo) * 6, altura, cos(angulo) * 6)
+    camera_set(olho, vec3(0, 0.85, 0), 51)
+    light_ambient(0x969FAD)
+    light_directional(vec3(-0.4, -1, 0.25), 0xFFF1D2, 0.82)
+    draw_mesh(mesh_cube, vec3(0, -0.25, 0), vec3(), vec3(6, 0.5, 6), 0x49AB88)
+    draw_mesh(mesh_cylinder, vec3(0, 0.14, 0), vec3(), vec3(2.8, 0.28, 2.8), 0xFFF7DC)
+    draw_mesh(formas[forma], vec3(0, 1.3, 0), vec3(0, giro, 0), 1.5, 0xFFB91E)
+    draw_text(20, 14, "Doodle 3D", 24, 0x1D4252)
+}

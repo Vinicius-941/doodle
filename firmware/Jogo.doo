@@ -19,7 +19,7 @@ function create() {
     canvas.visible = false
     canvas.active = false
     bJogar = canvas.button("Jogar", 170, 30, 140, 18)
-    bApagar = canvas.button("Apagar dados salvos", 170, 52, 140, 18)
+    bApagar = canvas.button("Apagar save", 170, 52, 140, 18)
     bDesinstalar = canvas.button("Desinstalar", 170, 74, 140, 18)
     bVoltar = canvas.button("Voltar", 170, 96, 140, 18)
 }
@@ -108,22 +108,19 @@ function draw() {
     if (!aberta) { return }
     xmb.fundoApp("JOGO", id)
 
-    if (!draw_sprite("games/" + id + "/icon.png", 10, 22, 144, 81, 1)) {
-        draw_rectangle(10, 22, 144, 81, 0x12141A, 1)
-        draw_text(14, 58, "sem imagem", 9, 0xFFFFFF, 0.5)
+    if (!draw_sprite("games/" + id + "/icon.png", 16, 30, 128, 70.4, 1)) {
+        draw_rectangle(16, 30, 128, 70, xmb.corTema(), 1)
+        draw_text(26, 60, "sem imagem", 9, 0x67450E, 0.8)
     }
-    draw_text(10, 108, string_shorten(game_title(id), 300, 11), 11, 0xFFFFFF)
-    var sobre = string_wrap(game_info(id, "descricao"), 144, 9)
+    draw_text(10, 108, string_shorten(game_title(id), 150, 11), 11, 0x67450E)
+    var sobre = string_wrap(game_info(id, "descricao"), 296, 8)
     for (var i = 0; i < array_length(sobre) && i < 3; i += 1) {
-        draw_text(170, 122 + i * 11, sobre[i], 9, 0xD8DCE4, 0.9)
+        draw_text(12, 126 + i * 10, sobre[i], 8, 0x79551A)
     }
-    draw_text(10, 124, "Ocupa " + tamanho() + " em disco", 9, 0xD8DCE4, 0.9)
+    draw_text(10, 158, "Tamanho " + tamanho(), 9, 0x79551A)
     var dados = "Sem dados salvos"
     if (temSave) { dados = "Com dados salvos" }
-    draw_text(10, 136, dados, 9, 0xD8DCE4, 0.9)
-    var quando = save_get("visto_" + id, "")
-    if (quando != "") { draw_text(10, 148, "Jogado em " + quando, 9, 0xD8DCE4, 0.9) }
-    if (store_can_uninstall(id)) { draw_text(10, 160, "Veio da loja", 9, 0x7BD36B, 0.9) }
+    draw_text(10, 169, dados, 9, 0x79551A)
 
     if (confirmando != "") { confirmar() }
 }
@@ -133,7 +130,7 @@ function confirmar() {
     var aviso = "O progresso deste jogo vai embora."
     if (confirmando == "jogo") {
         pergunta = "Desinstalar o jogo?"
-        aviso = "Dá para instalar de novo pela loja."
+        aviso = "Reinstale depois pela Loja."
     }
     xmb.caixaTema(30, 60, 260, 62)   // sem caixa, a pergunta flutuaria sobre a capa
     centrado(68, pergunta, 12)
@@ -142,5 +139,5 @@ function confirmar() {
 }
 
 function centrado(y, s, tam) {
-    draw_text(160 - string_width(s, tam) / 2, y, s, tam, 0xFFFFFF)
+    draw_text(160 - string_width(s, tam) / 2, y, s, tam, 0x67450E)
 }

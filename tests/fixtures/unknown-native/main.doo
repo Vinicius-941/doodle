@@ -1,0 +1,4 @@
+object TypoProbe
+function create() {
+    button_chek(btn_a)
+}

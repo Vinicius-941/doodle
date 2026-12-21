@@ -6,3 +6,14 @@ store-backend/chave.priv
 loja.pub
 dist/
 cache/
+
+/out/
+node_modules/
+.env
+*.key
+*.pem
+/screenshots/
+/updates/
+*.dsave
+*.sav
+*.log

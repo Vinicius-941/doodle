@@ -13,7 +13,7 @@ var focus = -1       // índice em items do elemento com o foco
 var visible = true
 var active = true
 var sounds = true    // bipes de navegação
-var accent = 0x3A7BFF
+var accent = 0xA56800
 var t = 0
 
 // ---------- criar elementos ----------

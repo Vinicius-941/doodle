@@ -1,0 +1,34 @@
+object Lacos
+
+var pontos = [3, 5, 8]
+var soma = 0
+var destaque = 0
+var distancia = 0
+
+function create() {
+    array_reverse(pontos)
+    for (valor in pontos) {
+        if (valor == 5) { continue }
+        soma += valor
+    }
+    destaque = wrap(-1, 0, array_length(pontos))
+}
+
+function step() {
+    distancia = approach(distancia, 240, 120 * delta_time)
+    if (button_check_pressed(btn_a)) { destaque = wrap(destaque + 1, 0, array_length(pontos)) }
+    if (button_check_pressed(btn_b)) { instance_destroy() }
+}
+
+function draw() {
+    draw_clear(0x192142)
+    draw_text(42, 40, "Total " + array_sum(pontos) + "   Sem o 5 " + soma, 26, 0xFFFFFF)
+    for (i, valor in pontos) {
+        var cor = i == destaque ? 0xFFD034 : 0xFFFFFF
+        draw_text(42 + 96 * i, 120, string(valor), 36, cor)
+    }
+    draw_rectangle(42, 212, 480 * smoothstep(0, 240, distancia), 12, 0xFFD034)
+    draw_frame("icon.png", 1, 1, 0, 520, 28, 96, 54)
+    draw_tilemap("icon.png", 1, 1, [0, -1, 0], 3, 412, 126, 60, 36)
+    draw_text(42, 275, "A muda a seleção. B sai.", 22, 0xFFFFFF)
+}

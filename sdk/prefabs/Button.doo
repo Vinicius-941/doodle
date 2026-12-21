@@ -4,7 +4,7 @@ object Button extends UIElement
 
 var text = "Botão"
 var size = 11
-var background = 0x12141A
+var background = 0xF1DDA9
 var clicked = false
 
 function focusable() { return visible }
@@ -20,15 +20,18 @@ function reset() {
 
 function paint(focused, t) {
     var bg = background
-    var a = 0.8 * alpha
+    var tinta = color
+    var a = 0.72 * alpha
     if (focused) {
         bg = accent
+        tinta = 0x67450E
         a = (0.8 + 0.2 * sin(t * 5)) * alpha
     }
     draw_rectangle(x, y, w, h, bg, a)
     if (focused) {
-        draw_rectangle(x, y, w, 2, 0xFFFFFF, 0.7 * alpha)
-        draw_rectangle(x, y + h - 2, w, 2, 0xFFFFFF, 0.7 * alpha)
+        var borda = 0x805A1A
+        draw_rectangle(x, y, w, 2, borda, 0.45 * alpha)
+        draw_rectangle(x, y + h - 2, w, 2, borda, 0.45 * alpha)
     }
-    draw_text(x + (w - string_width(text, size)) / 2, y + (h - size) / 2, text, size, color, alpha)
+    draw_text(x + (w - string_width(text, size)) / 2, y + (h - size) / 2, text, size, tinta, alpha)
 }

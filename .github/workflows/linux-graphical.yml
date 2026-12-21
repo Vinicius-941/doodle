@@ -1,0 +1,39 @@
+name: Linux graphical host
+
+on:
+  push:
+    branches: [main, codex/doodle-platform-separation-20261212]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  sdl-opengl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2 and Mesa dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libcurl4-openssl-dev libssl-dev libgl1-mesa-dev xvfb xauth
+      - name: Configure Linux graphical host
+        run: cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_SDL_HOST=ON
+      - name: Build VM, SDK, headless and graphical hosts
+        run: cmake --build build-linux --parallel
+      - name: Prepare a disposable compiled package catalog
+        run: python3 scripts/make_linux_smoke_catalog.py build-linux/local-catalog build-linux/doo-tool
+      - name: Run portable tests
+        run: ctest --test-dir build-linux --output-on-failure
+      - name: Boot three games and install a local package in Xvfb
+        run: xvfb-run -a env SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 ./build-linux/doodle --root . --catalog build-linux/local-catalog --smoke
+      - name: Package Linux console
+        run: bash scripts/empacotar-linux.sh build-linux
+      - name: Run extracted Linux package with the local smoke catalog
+        run: |
+          mkdir -p build-linux/unpacked
+          tar -xzf dist/Doodle-Linux.tar.gz -C build-linux/unpacked
+          xvfb-run -a env SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 \
+            build-linux/unpacked/Doodle-Linux/doodle --root "$(pwd)/build-linux/unpacked/Doodle-Linux" \
+            --catalog "$(pwd)/build-linux/local-catalog" --smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Doodle-Linux
+          path: dist/Doodle-Linux.tar.gz
+          if-no-files-found: error

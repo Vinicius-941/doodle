@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <sstream>
 #include <random>
 
 // A live instance behind a ref, or nullptr if it was destroyed.
@@ -11,7 +12,8 @@ static std::shared_ptr<Instance> live(const Ref& r) {
 }
 
 bool nativaDoFirmware(const std::string& nome) {
-    static const char* loja[] = {"store_set_url", "store_refresh", "store_install", "store_uninstall"};
+    static const char* loja[] = {"store_set_url", "store_refresh", "store_install", "store_uninstall",
+                                 "store_storage_used", "store_storage_free"};
     if (nome.rfind("system_", 0) == 0) return true;
     for (const char* n : loja) if (nome == n) return true;
     return false;
@@ -70,6 +72,44 @@ static double num(const Value& v, const char* op) {
 double argNum(const std::vector<Value>& a, size_t i) {
     if (i < a.size() && std::holds_alternative<double>(a[i])) return std::get<double>(a[i]);
     throw std::runtime_error("argumento " + std::to_string(i + 1) + " deve ser um número");
+}
+
+std::string Debugger::evaluate(const DebugSnapshot& f,const std::string& expression){
+    std::istringstream input(expression);
+    std::string key,op,rhs;input>>key;
+    const Value* v=nullptr;
+    for(auto& pair:f.fields)if(pair.first==key)v=&pair.second;
+    if(key.rfind("local[",0)==0&&key.back()==']'){
+        try{v=&f.locals.at(std::stoul(key.substr(6)));}catch(...){return "indefinido";}
+    }
+    if(!v)return "indefinido";
+    if(!(input>>op))return toString(*v);
+    std::getline(input>>std::ws,rhs);
+    bool yes=false;
+    if(op=="=="||op=="!=")yes=(toString(*v)==rhs)==(op=="==");
+    else if(auto n=std::get_if<double>(v)){
+        double d;try{d=std::stod(rhs);}catch(...){return "indefinido";}
+        yes=op==">"?*n>d:op=="<"?*n<d:op==">="?*n>=d:op=="<="?*n<=d:false;
+    }
+    return yes?"true":"false";
+}
+bool Debugger::beforeInstruction(const DebugSnapshot& snapshot) {
+    if (!enabled || !prompt) return false;
+    const bool initial = pauseOnStart && initialPausePending;
+    const bool breakpoint = snapshot.lineEntry && breakpoints.count({snapshot.file, snapshot.line}) != 0;
+    auto cond=conditions.find({snapshot.file,snapshot.line});
+    bool hit=breakpoint&&(cond==conditions.end()||evaluate(snapshot,cond->second)=="true");
+    bool depthStop=stopDepth>=0&&snapshot.callDepth<=stopDepth&&snapshot.lineEntry;
+    if(!initial&&!hit&&!stepPending&&!depthStop)return false;
+    stopDepth=-1;
+    initialPausePending = false;
+    stepPending = false;
+    switch (prompt(snapshot, *this)) {
+    case DebugCommand::Continue: return false;
+    case DebugCommand::Step: stepPending = true; return false;
+    case DebugCommand::Abort: return true;
+    }
+    return false;
 }
 
 Vec3 argVec(const std::vector<Value>& a, size_t i) {
@@ -154,7 +194,10 @@ static double* axis(const Value& v, const std::string& name) {
     return name == "x" ? &p->x : name == "y" ? &p->y : &p->z;
 }
 
+#include "tasks.inc"
+#include "data.inc"
 VM::VM() {
+    installD();data05::setup(*this);
     addNative("show_debug_message", [](Instance&, std::vector<Value>& a) {
         std::string line;
         for (auto& v : a) line += (line.empty() ? "" : " ") + toString(v);
@@ -282,8 +325,16 @@ Value VM::call(Instance& self, const std::string& fn, std::vector<Value> args) {
 
 Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
     // ponytail: one C++ frame per Doo call, capped at 200; move to an explicit frame stack if deep recursion matters
+    Cost* cost=nullptr;
+    if(traceCosts){
+        auto key=f.file+"::"+f.name;
+        if(costs.size()<2048||costs.count(key)){cost=&costs[key];++cost->calls;}
+    }
     struct DepthGuard { int& d; ~DepthGuard() { --d; } } guard{++depth};
     if (depth > 200) throw std::runtime_error("recursão profunda demais (stack overflow)");
+    struct TraceGuard{Debugger& d;bool active;~TraceGuard(){if(active)d.frames.pop_back();}};
+    if(debugger.enabled)debugger.frames.push_back(f.file+" / "+f.name);
+    TraceGuard trace{debugger,debugger.enabled};
     locals.resize(f.nlocals);
     // `me` é quem o código está rodando como: começa sendo o dono da função e troca dentro de with.
     // Campos por slot (OP_GET_FIELD) continuam sendo do dono; dentro de with o compilador acessa por nome.
@@ -291,6 +342,7 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
     std::vector<std::shared_ptr<Instance>> withStack, withHold;  // quem rodava antes de cada with / quem roda agora
     std::vector<Value> st;
     size_t pc = 0;
+    if(currentTask&&depth==1){pc=currentTask->pc;st.swap(currentTask->stack);}
     auto topo = [&]() -> Value& {
         if (st.empty()) throw std::runtime_error("bytecode inválido (pilha vazia)");
         return st.back();
@@ -309,13 +361,35 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
         else st.push_back(Value(fn(num(a, "comparação"), num(b, "comparação"))));
     };
     auto name = [&] { return std::get<std::string>(f.consts[f.code[pc++]]); };
+    size_t previousInstructionPc = f.code.size();
     try {
         for (;;) {
+            if(cost)++cost->ops;
+            if((++pollCounter & 65535u)==0 && pollBreak)pollBreak();
+            if (debugger.enabled && debugger.prompt) {
+                const size_t instructionPc = pc;
+                DebugSnapshot snapshot;
+                snapshot.file = f.file;
+                snapshot.function = f.name;
+                snapshot.line = instructionPc < f.lines.size() ? f.lines[instructionPc] : 0;
+                snapshot.pc = instructionPc;
+                snapshot.callDepth = depth;
+                snapshot.lineEntry = instructionPc == 0 || instructionPc < previousInstructionPc ||
+                    instructionPc >= f.lines.size() || previousInstructionPc >= f.lines.size() ||
+                    f.lines[instructionPc] != f.lines[previousInstructionPc];
+                snapshot.locals = locals;
+                snapshot.stack = st;
+                for (size_t i = 0; i < self.def->fields.size() && i < self.fields.size(); ++i)
+                    snapshot.fields.emplace_back(self.def->fields[i], self.fields[i]);
+                if (debugger.beforeInstruction(snapshot))
+                    throw DooError(f.file + ":" + std::to_string(snapshot.line) + ": execução interrompida pelo depurador");
+            }
+            previousInstructionPc = pc;
             int op = f.code[pc++];
             switch (op) {
             case OP_CONST: st.push_back(f.consts[f.code[pc++]]); break;
             case OP_NIL: st.emplace_back(); break;
-            case OP_POP: st.pop_back(); break;
+            case OP_POP: pop(); break;
             case OP_DUP: st.push_back(topo()); break;
             case OP_GET_LOCAL: st.push_back(locals[f.code[pc++]]); break;
             case OP_SET_LOCAL: locals[f.code[pc++]] = pop(); break;
@@ -358,7 +432,13 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
             case OP_NATIVE: {
                 int idx = f.code[pc++];
                 auto a = args(f.code[pc++]);
+                if(a.size()>1&&(a[0].index()==4||a[0].index()==7)&&(a.back().index()==4||a.back().index()==7))track(a[0]);
                 st.push_back(natives[idx](*me, a));
+                if(currentTask&&depth==1&&currentTask->sleeping){
+                    if(!withStack.empty())throw std::runtime_error("espera não permitida dentro de with");
+                    currentTask->pc=pc;currentTask->locals.swap(locals);currentTask->stack.swap(st);
+                    return Value();
+                }
                 break;
             }
             case OP_RET: return pop();
@@ -370,6 +450,7 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
             }
             case OP_SET_INDEX: {
                 Value v = pop(), i = pop(), a = pop();
+                if(v.index()==4||v.index()==7)track(a);
                 element(a, i, true) = std::move(v);
                 break;
             }
@@ -385,6 +466,7 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
             case OP_SET_MEMBER: {  // vec3: changes the copy on the stack; ref: changes the instance itself
                 std::string m = name();
                 Value x = pop(), v = pop();
+                if(x.index()==4||x.index()==7)track(v);
                 if (double* c = component(v, m)) *c = num(x, "=");
                 else if (auto s = std::get_if<std::shared_ptr<Struct>>(&v)) entry(**s, m, true) = std::move(x);
                 else if (double* e = axis(v, m)) *e = num(x, "=");
@@ -436,8 +518,8 @@ Value VM::run(Instance& self, const Function& f, std::vector<Value> locals) {
             default: throw std::runtime_error("bytecode inválido");
             }
         }
-    } catch (const DooError&) {
-        throw;  // already located by an inner frame
+    } catch (const DooError& e) {
+        throw DooError(std::string(e.what())+"\n  em "+f.file+":"+std::to_string(pc&&pc<=f.lines.size()?f.lines[pc-1]:0)+" "+f.name);
     } catch (const std::exception& e) {
         throw DooError(f.file + ":" + std::to_string(f.lines[pc - 1]) + ": " + e.what() + " (em " + f.name + ")");
     }

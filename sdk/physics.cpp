@@ -47,6 +47,9 @@ struct Body {
     double r = 0;
     bool rigid = false, collider = false, solid = false;  // solid = collider that isn't a trigger
     bool grounded = false;
+    unsigned layer=1,mask=0xffffff;
+    double bounce=0,friction=0;
+    bool kinematic=false;
     bool girado = false;
     double massa = 1;
     Mat3 rot;  // local -> mundo (identidade sem girar)
@@ -57,6 +60,75 @@ static bool toBody(const std::shared_ptr<Instance>& s, Body& b);
 
 void registerPhysics(VM& vm) {
     Value zero(Vec3{}), no(false);
+    vm.addNative("circle_hits",[](Instance&,std::vector<Value>& a){
+        auto dx=argNum(a,0)-argNum(a,3),dy=argNum(a,1)-argNum(a,4);
+        auto r=std::abs(argNum(a,2))+std::abs(argNum(a,5));
+        return Value(dx*dx+dy*dy<=r*r);
+    });
+    vm.addNative("rect_hits",[](Instance&,std::vector<Value>& a){
+        auto x=argNum(a,0),y=argNum(a,1),u=argNum(a,4),v=argNum(a,5);
+        return Value(x<=u+argNum(a,6)&&u<=x+argNum(a,2)&&y<=v+argNum(a,7)&&v<=y+argNum(a,3));
+    });
+    vm.addNative("raycast",[&vm](Instance& self,std::vector<Value>& a){
+        Vec3 origin=argVec(a,0),dir=argVec(a,1);double best=argNum(a,2);
+        if(!(dir.dot(dir)>0&&best>=0&&std::isfinite(best)))throw std::runtime_error("raycast: direção ou alcance");
+        dir=dir*(1/std::sqrt(dir.dot(dir)));
+        std::shared_ptr<Instance> nearest;Vec3 normal{};
+        if(vm.scene)for(auto& inst:*vm.scene){
+            Body b;
+            if(inst.get()==&self||!inst->alive)continue;
+            if(uses(*inst,"TerrainCollider")){
+                auto p=std::get<Vec3>(*inst->field("position")),size=std::get<Vec3>(*inst->field("size"));
+                double begin=0,end=best;
+                auto slab=[&](double center,double span,double from,double speed){
+                    double lo=center-std::abs(span)*.5,hi=center+std::abs(span)*.5;
+                    if(std::abs(speed)<1e-12)return from>=lo&&from<=hi;
+                    double a=(lo-from)/speed,b=(hi-from)/speed;if(a>b)std::swap(a,b);
+                    begin=std::max(begin,a);end=std::min(end,b);return begin<=end;
+                };
+                if(!slab(p.x,size.x,origin.x,dir.x)||!slab(p.z,size.z,origin.z,dir.z))continue;
+                auto gap=[&](double t,Vec3& n){
+                    auto q=origin+dir*t;double level;
+                    return terrainSurface(*inst,q.x,q.z,level,n)?q.y-level:1e100;
+                };
+                double prev=begin;Vec3 n{};double old=gap(prev,n);
+                int steps=std::abs(dir.x)+std::abs(dir.z)<1e-12?1:256;
+                for(int k=1;k<=steps;k++){
+                    double cur=begin+(end-begin)*(double(k)/steps),d=gap(cur,n);
+                    if(d==0||old==0||(old!=1e100&&d!=1e100&&(d<0)!=(old<0))){
+                        double lo=prev,hi=cur;
+                        if(old==0)hi=lo;
+                        for(int j=0;j<20;j++){double mid=lo+(hi-lo)*.5;if((gap(mid,n)<0)==(old<0))lo=mid;else hi=mid;}
+                        best=hi;gap(best,n);normal=n;nearest=inst;break;
+                    }
+                    old=d;prev=cur;
+                }
+                continue;
+            }
+            if(!toBody(inst,b)||!b.solid)continue;
+            Vec3 p=b.rot.transposta()*(origin-b.pos),v=b.rot.transposta()*dir;
+            auto at=[&](Vec3 q){return Vec3{std::clamp(q.x,-b.half.x,b.half.x),std::clamp(q.y,-b.half.y,b.half.y),std::clamp(q.z,-b.half.z,b.half.z)};};
+            double d=0;Vec3 last=v*(-1);
+            for(int i=0;i<96&&d<=best;i++){
+                Vec3 q=p+v*d,delta=q-at(q);
+                double len=std::sqrt(delta.dot(delta)),gap=len-b.r;
+                if(gap<=.00001){best=d;nearest=inst;normal=b.rot*(len>1e-9?delta*(1/len):last);break;}
+                last=delta*(1/len);
+                double speed=-last.dot(v);if(speed<=0)break;
+                d+=gap/speed;
+            }
+        }
+        if(!nearest)return Value();
+        auto hit=std::make_shared<Struct>();hit->m["distance"]=Value(best);hit->m["point"]=Value(origin+dir*best);
+        hit->m["normal"]=Value(normal);hit->m["object"]=Value(Ref{nearest});return Value(hit);
+    });
+    vm.components["Surface"]={{"layer",Value(1.)},{"mask",Value(16777215.)},{"friction",Value(0.)},{"bounce",Value(0.)},{"damping",Value(0.)},{"kinematic",no}};
+    vm.addNative("apply_impulse",[](Instance& self,std::vector<Value>& a){
+        if(!self.field("velocity")||!self.field("mass"))throw std::runtime_error("use Rigidbody");
+        double m=std::get<double>(*self.field("mass"));
+        if(m>0)*self.field("velocity")=Value(std::get<Vec3>(*self.field("velocity"))+argVec(a,0)*(1./m));
+        return Value();
+    });
     vm.components["BoxCollider"] = {{"position", zero}, {"size", Value(Vec3{1, 1, 1})}, {"rotation", zero}, {"trigger", no}};
     vm.components["SphereCollider"] = {{"position", zero}, {"radius", Value(0.5)}, {"trigger", no}};
     vm.components["CapsuleCollider"] = {{"position", zero}, {"radius", Value(0.5)}, {"height", Value(2.0)},
@@ -181,6 +253,12 @@ static bool toBody(const std::shared_ptr<Instance>& s, Body& b) {
         b.girado = g.x != 0 || g.y != 0 || g.z != 0;
         if (b.girado) b.rot = rotacao(g);
     }
+    if(uses(i,"Surface")){
+        auto bits=[&](const char* name){auto v=number(i,name);if(!(v>=0&&v<=16777215&&std::floor(v)==v))throw std::runtime_error("máscara deve usar 24 bits");return unsigned(v);};
+        b.layer=bits("layer");b.mask=bits("mask");
+        b.friction=std::max(0.,number(i,"friction"));b.bounce=std::clamp(number(i,"bounce"),0.,1.);
+        b.kinematic=truthy(*i.field("kinematic"));
+    }
     if (b.rigid) b.massa = std::max(0.0, number(i, "mass"));
     b.solid = b.collider && !truthy(*i.field("trigger"));
     return true;
@@ -197,7 +275,31 @@ static bool overlapAlinhado(const Vec3& dv, const Vec3& ha, const Vec3& hb, doub
 
 // Touching test between two rounded boxes; push = how far to move `a` so they stop overlapping.
 static bool overlap(const Body& a, const Body& b, Vec3& push) {
+    if(!(a.layer&b.mask)||!(b.layer&a.mask))return false;
+    Vec3 delta=a.pos-b.pos;
+    double reach=a.r+b.r+std::sqrt(a.half.dot(a.half))+std::sqrt(b.half.dot(b.half))+.001;
+    if(delta.dot(delta)>reach*reach)return false;
     if (!a.girado && !b.girado) return overlapAlinhado(a.pos - b.pos, a.half, b.half, a.r + b.r, push);
+    if(a.r==0&&b.r==0){
+        Vec3 basis[]={{1,0,0},{0,1,0},{0,0,1}};
+        Vec3 x[3],y[3];for(int i=0;i<3;i++){x[i]=a.rot*basis[i];y[i]=b.rot*basis[i];}
+        auto radius=[](Vec3 n,Vec3* axes,Vec3 h){
+            return std::abs(n.dot(axes[0]))*h.x+std::abs(n.dot(axes[1]))*h.y+std::abs(n.dot(axes[2]))*h.z;
+        };
+        double smallest=1e100;
+        auto test=[&](Vec3 axis){
+            double l=axis.dot(axis);if(l<1e-16)return true;
+            axis=axis*(1/std::sqrt(l));double d=axis.dot(delta);
+            double amount=radius(axis,x,a.half)+radius(axis,y,b.half)-std::abs(d);
+            if(amount< -1e-7)return false;
+            if(amount<smallest){smallest=amount;push=axis*((d<0?-1:1)*std::max(0.,amount));}
+            return true;
+        };
+        for(auto u:x)if(!test(u))return false;
+        for(auto u:y)if(!test(u))return false;
+        for(auto u:x)for(auto v:y)if(!test({u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x}))return false;
+        return true;
+    }
     bool refB = b.girado;  // referencial: a caixa girada (b, se as duas estiverem)
     const Mat3& ref = refB ? b.rot : a.rot;
     Mat3 volta = ref.transposta();
@@ -241,11 +343,13 @@ void physicsStep(VM& vm, const std::vector<std::shared_ptr<Instance>>& scene, do
         if (s->alive && uses(*s, "TerrainCollider")) terrains.push_back(s);
     }
 
-    // ponytail: O(n²) pairs; ganha uma broadphase quando o número de corpos justificar
+    // Check a cheap bounding sphere before testing oriented contacts.
     for (auto& b : bodies) {
         if (!b.rigid) continue;
         Instance& i = *b.inst;
         b.vel = vec(i, "velocity");
+        if(b.kinematic){b.massa=0;b.pos=b.pos+b.vel*dt;continue;}
+        if(uses(i,"Surface"))b.vel=b.vel*std::exp(-std::max(0.,number(i,"damping"))*dt);
         b.vel.y -= number(i, "gravity") * dt;
         b.pos = b.pos + b.vel * dt;
         double chao = std::cos(std::clamp(number(i, "slope_limit"), 0.0, 89.0) * 3.14159265358979323846 / 180);
@@ -254,12 +358,13 @@ void physicsStep(VM& vm, const std::vector<std::shared_ptr<Instance>>& scene, do
         auto apoia = [&](Vec3 n, double fundo) {
             if (n.y >= chao) {
                 b.pos.y += fundo / n.y;
-                if (b.vel.y < 0) b.vel.y = 0;
+                if (b.vel.y < 0) b.vel.y = -b.vel.y*b.bounce;
+                double damp=std::exp(-b.friction*dt);b.vel.x*=damp;b.vel.z*=damp;
                 b.grounded = true;
             } else {
                 b.pos = b.pos + n * fundo;
                 double vn = b.vel.dot(n);
-                if (vn < 0) b.vel = b.vel - n * vn;  // stop moving into the surface
+                if (vn < 0) b.vel = b.vel - n * (vn*(1+b.bounce));  // stop moving into the surface
             }
         };
         for (auto& o : bodies) {  // contra o cenário parado
@@ -293,6 +398,7 @@ void physicsStep(VM& vm, const std::vector<std::shared_ptr<Instance>>& scene, do
             Vec3 n = push * (1 / len);
             double rel = (x.vel - y.vel).dot(n);
             if (rel < 0) {  // estão se aproximando: cancela essa parte da velocidade, na medida da massa
+                rel*=1+std::max(x.bounce,y.bounce);
                 x.vel = x.vel - n * (rel * fx);
                 y.vel = y.vel + n * (rel * fy);
             }
@@ -324,7 +430,23 @@ void physicsStep(VM& vm, const std::vector<std::shared_ptr<Instance>>& scene, do
             if (terrainHeight(*t, x.pos.x, x.pos.z, ground) && x.pos.y - x.half.y - x.r <= ground + 1e-3) hits.push_back({x.inst, t});
         }
     }
+    using Pair=std::pair<const Instance*,const Instance*>;
+    auto key=[](const auto& a,const auto& b){return std::less<const Instance*>{}(a.get(),b.get())?Pair(a.get(),b.get()):Pair(b.get(),a.get());};
+    std::set<Pair> prev,next;
+    for(auto& old:vm.contacts){auto a=old.first.lock(),b=old.second.lock();if(a&&b)prev.insert(key(a,b));}
+    for(auto& h:hits)next.insert(key(h.first,h.second));
+    auto event=[&](const auto& a,const auto& b,const char* name){
+        if(a&&b&&a->alive&&a->def->funcIndex.count(name))vm.call(*a,name,{Value(Ref{b})});
+    };
+    for(auto& old:vm.contacts){
+        auto a=old.first.lock(),b=old.second.lock();
+        if(a&&b&&!next.count(key(a,b))){event(a,b,"collision_exit");event(b,a,"collision_exit");}
+    }
+    vm.contacts.clear();
     for (auto& [x, y] : hits) {
+        vm.contacts.emplace_back(x,y);
+        const char* name=prev.count(key(x,y))?"collision_stay":"collision_enter";
+        event(x,y,name);event(y,x,name);
         if (x->alive && y->alive) vm.call(*x, "collision", {Value(Ref{y})});
         if (x->alive && y->alive) vm.call(*y, "collision", {Value(Ref{x})});
     }

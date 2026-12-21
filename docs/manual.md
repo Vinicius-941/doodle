@@ -33,12 +33,13 @@ O Doodle é um console com linguagem própria, a **Doo**. As peças:
 | VM | `vm-runtime/` | Executa o bytecode e chama o ciclo de vida dos objetos |
 | SDK | `sdk/` | Física, leitores de `.obj`/`.wav`, saves e os **prefabs** (objetos prontos, em Doo) |
 | Simulador | `simulator/` | O "hardware" virtual no Windows: vídeo (OpenGL), controle, áudio, tela de erro |
-| Firmware | `firmware/` | O sistema do console (boot e menu estilo XMB), escrito em Doo |
+| Firmware | `firmware/` | O sistema do console (boot e carrosséis de navegação), escrito em Doo |
 | Jogos | `games/` | Uma pasta por jogo |
 
-A tela do console tem **320 × 180** pixels (16:9) e roda a **60 quadros por segundo**. O jogo desenha nesses
-pixels e o simulador amplia por um número inteiro de vezes, sem suavizar: o pixel do console aparece como
-pixel. Esses limites são escolha de projeto, não acidente — a seção 15 lista todos.
+A tela do console tem **320 × 180** pixels (16:9). Por padrão, o simulador acompanha o vsync do monitor
+(normalmente 60 quadros por segundo); o campo `fps:` em `info.txt` pode pedir um ritmo por jogo ou `0`
+para deixar a execução livre (seção 3). O jogo desenha nesses pixels e o simulador amplia por um número
+inteiro de vezes, sem suavizar: o pixel do console aparece como pixel. Os limites atuais estão na seção 15.
 
 ## 2. Compilar e rodar
 
@@ -104,7 +105,7 @@ tarja preta, então o jogo não precisa saber o tamanho do monitor.
 games/meu-jogo/
   main.doo        objeto raiz do jogo (obrigatório)
   Inimigo.doo     outros objetos: um objeto por arquivo
-  info.txt        titulo: Meu Jogo
+  info.txt        titulo: Meu Jogo; fps: 60
   icon.png        ícone do menu, 160 x 88
   pulo.wav        sons, imagens, modelos... (caminhos relativos à pasta)
 ```
@@ -113,7 +114,10 @@ games/meu-jogo/
 - O objeto de `main.doo` é a **raiz**: é criado quando o jogo abre. Se a raiz se destruir (`instance_destroy()`),
   o jogo fecha e o console volta ao menu.
 - Todos os `.doo` da pasta são compilados juntos, então os objetos se enxergam pelo nome (`instance_create(Inimigo, pos)`).
-- `info.txt`: a linha `titulo:` é o nome mostrado no menu (sem ela, aparece o id).
+- `info.txt`: `titulo:` é o nome mostrado no menu (sem ela, aparece o id). Opcionalmente, `fps:` escolhe
+  o ritmo deste jogo: `0` deixa a execução livre; qualquer inteiro positivo pede aquele alvo ao host
+  (30 e 60 são exemplos). Sem `fps:`, jogos antigos mantêm o ritmo padrão do host. A solicitação não muda
+  a semântica de `delta_time`; um host pode ignorá-la se não puder honrá-la.
 
 ### Jogo compilado (`jogo.doobc`)
 
@@ -408,8 +412,8 @@ declarar seu próprio `var x`, ele vence — é o caso dos prefabs de UI, onde `
 
 ### 6.4 Alarmes
 
-Todo objeto tem `alarm[0]` até `alarm[7]`, contados em **quadros** (o console roda a 60 por segundo).
-Ao chegar ao fim, o console chama a função `alarm0()` … `alarm7()` correspondente:
+Todo objeto tem `alarm[0]` até `alarm[7]`, contados em **quadros**. A duração em segundos depende do
+ritmo escolhido pelo jogo. Ao chegar ao fim, o console chama a função `alarm0()` … `alarm7()` correspondente:
 
 ```doo
 function create() {
@@ -560,6 +564,8 @@ arquivo são relativos à pasta do jogo.
 
 Botões: `btn_up`, `btn_down`, `btn_left`, `btn_right`, `btn_a`, `btn_b`, `btn_x`, `btn_y`, `btn_l`, `btn_r`,
 `btn_start`, `btn_select`, `btn_home`.
+Para jogos que querem nomes lógicos independentes do rótulo do botão, `btn_action_1` a `btn_action_4`
+apontam aos mesmos índices de `btn_a`, `btn_b`, `btn_x` e `btn_y`.
 
 **Dois jogadores**: o controle 1 é o jogador 1 e o controle 2 é o jogador 2. O teclado vale sempre como
 jogador 1, junto com o controle 1 — quem não passa o número de jogador está lendo o jogador 1.
@@ -595,6 +601,10 @@ quando o objeto é destruído.
 | `delta_time_real` | Segundos reais do último quadro (para UI em pausa) |
 | `time_scale` / `time_set_scale(s)` | Escala do tempo: 0 = pausado, 1 = normal, 0.5 = câmera lenta. A física segue a escala |
 | `clock_time()` / `clock_date()` | Hora `"14:05"` e data `"11/09"` do sistema |
+
+O modo padrão usa a hora e o fuso regional do Windows. Configurações > Relógio pode selecionar um offset
+UTC fixo e hora manual; esta opção não usa regras DST regionais. Ajustar o relógio civil não altera o
+relógio monotônico usado por `delta_time`.
 
 ### 9.6 Saves e jogos instalados
 
@@ -855,10 +865,10 @@ menu e apaga o save na tela do jogo (**Y** no menu), pedindo confirmação antes
 
 ## 13. Firmware e APIs de sistema
 
-O firmware é um programa Doo com privilégios, e são seis arquivos em `firmware/`: o boot (`main.doo`), o
-menu estilo XMB (`Xmb.doo`) com as categorias Configurações, Jogos e Loja, e quatro telas de aplicativo —
-a loja (`Loja.doo`), as configurações (`Config.doo`), a ficha do jogo (`Jogo.doo`) e os controles
-(`Controles.doo`). Só ele pode usar:
+O firmware é um programa Doo com privilégios. O boot (`main.doo`) mostra apenas o mascote que cresce e
+encolhe; depois, `Xmb.doo` abre um carrossel horizontal com jogos, Loja e Configurações. **A** abre/joga,
+**Y** abre a ficha e **B** retorna preservando a seleção. Loja e ajustes também têm carrosséis. As telas
+auxiliares ficam em `Loja.doo`, `Config.doo`, `Jogo.doo`, `Relogio.doo` e `Controles.doo`. Só o firmware pode usar:
 
 | Função | Descrição |
 |---|---|
@@ -866,24 +876,27 @@ a loja (`Loja.doo`), as configurações (`Config.doo`), a ficha do jogo (`Jogo.d
 | `system_volume(v)` | Volume geral do console, 0..1 |
 | `system_delete_save(id)` | Apaga o save de um jogo |
 | `system_fullscreen(liga)` | Liga/desliga a tela cheia; sem argumento, responde se está em tela cheia |
+| `system_clock_offset()` | Offset local atual em minutos, positivo a leste de UTC |
+| `system_clock_config(offset, manual, "AAAA-MM-DD HH:MM")` | Configura offset fixo e hora manual, ou volta à hora do Windows; retorna `false` se a entrada for inválida |
+| `system_text_large()` / `(booleano)` | Consulta ou aplica o tamanho maior de texto; firmware e jogos recebem a mesma preferência |
 | `store_set_url(endereço)` | Endereço da loja |
 | `store_refresh()` | Busca o catálogo (em segundo plano) |
 | `store_install(id)` | Baixa e instala um jogo do catálogo (em segundo plano) |
 | `store_uninstall(id)` | Apaga um jogo que veio da loja |
 
-As configurações do firmware ficam em `saves/sistema.sav`: `volume`, `tema`, `telaCheia`, `loja` (endereço), `ultimo`
+As configurações do firmware ficam em `saves/sistema.sav`: `volume`, `tema`, `papel`, `textoMaior`, `telaCheia`, `loja` (endereço), `ultimo`
 (último jogo aberto, que o menu escolhe no boot) e um `visto_<id>` por jogo, com a data da última vez que
 ele rodou.
 
-**O tema vale em todas as telas.** Quem desenha o fundo e o cabeçalho de qualquer aplicativo é o menu, em
-`Xmb.fundoApp(titulo, canto)`, na cor do tema escolhido; as perguntas de confirmação saem de
-`Xmb.caixaTema(x, y, w, h)`, e cada aplicativo pinta o foco da sua UI com `canvas.tint(xmb.corTema())`.
-Assim não há quatro cópias do mesmo cabeçalho, e trocar o tema repinta o console inteiro.
+**Paleta do sistema:** creme pastel no fundo, com amarelo-mel, dourado e ocre nos glifos e ícones. `fundoApp`
+e `caixaTema` usam os mesmos tons; os jogos mantêm suas próprias artes. O mascote está em tons de âmbar e
+a fonte bitmap Doodle Sans, inclusa no executável SDL, não depende de fontes do PC; veja
+[docs/doodle-sans.md](doodle-sans.md).
 
 **Tela cheia:** as configurações têm "Tela cheia: sim/não", guardado na chave `telaCheia`. "Sim" liga no
 boot; "não" não força nada, para não brigar com `--console`. F11 e Alt+Enter continuam alternando na hora.
 
-**Desligar:** a coluna Configurações tem "Desligar o console", que pergunta antes, apaga a tela e fecha o
+**Desligar:** Configurações contém "Desligar", que pergunta antes, apaga a tela e fecha o
 processo. Por baixo é o mecanismo que já existia: quem destrói o objeto raiz do firmware desliga o console
 (num jogo, destruir a raiz volta para o menu).
 
@@ -892,26 +905,23 @@ assinado** por essa chave — pacote adulterado no caminho, ou vindo de outra lo
 de gravar. Sem `loja.pub`, instala sem conferir (modo caseiro). A chave privada fica com quem publica e
 nunca vai para o console. É ECDSA P-256, do próprio Windows.
 
-**Configurações como aplicativo** (`firmware/Config.doo`): volume, tema, o endereço da loja (escrito no
-teclado da tela, que antes só dava para mudar na mão em `saves/sistema.sav`), o botão "Controles" e o
-"sobre" com a resolução, quantos jogos estão instalados e o estado da loja. **B** volta ao menu.
+**Configurações como carrossel** (`firmware/Config.doo`): volume, tom de amarelo, cinco fundos pastel,
+catálogo local/pessoal, tela cheia, texto maior, relógio, controles e desligar. **A** aplica/abre e **B** volta.
 
 **A tela de controles** (`firmware/Controles.doo`): o botão "Controles" nas configurações mostra que tecla
 faz cada botão do console — a tabela vem de `button_key()`, ou seja, do próprio motor, e por isso nunca
 briga com o teclado de verdade. Os eixos (direcional, analógicos e gatilhos) não são botões e estão escritos
 na tela.
 
-**A tela do jogo** (`firmware/Jogo.doo`): **Y** em cima de um jogo no menu abre a ficha dele em tela cheia
-— capa grande, título, quanto ocupa em disco, se tem dados salvos, quando foi jogado pela última vez e se
-veio da loja, mais a `descricao:` do `info.txt` — com Jogar, Apagar dados salvos, Desinstalar (só o que veio da loja) e Voltar. Apagar e
+**A tela do jogo** (`firmware/Jogo.doo`): **Y** em cima de um jogo no carrossel abre a ficha — capa grande,
+título, espaço em disco, estado do save e a `descricao:` do `info.txt` — com Jogar, Apagar save,
+Desinstalar (só o que veio da loja) e Voltar. Apagar e
 desinstalar pedem confirmação, que o menu lateral antigo não pedia. Sem nada para apagar, o botão fica
 apagado. O menu guarda o último jogo aberto (chave `ultimo`) e volta nele.
 
-**A loja como aplicativo** (`firmware/Loja.doo`): a coluna Loja do menu tem um item só, "Abrir a loja", que
-entrega a tela inteira para ela — lista rolando à esquerda, detalhes do jogo à direita (ícone, título,
-descrição, tamanho e se já está instalado), busca pelo teclado da tela e barra de progresso do download.
-**A** instala ou abre, **X** atualiza o catálogo, **Y** desinstala e **B** volta ao menu. É um objeto Doo
-como outro qualquer, montado com os prefabs de UI do SDK (`Canvas`, `List`, `TextField`, `Button`).
+**A loja como carrossel** (`firmware/Loja.doo`): capas dos jogos gratuitos passam uma por vez. **A** instala
+ou abre, **X** atualiza, **Y** abre a busca no teclado virtual e **B** volta ao carrossel principal. A capa,
+o título e o progresso ocupam o espaço da tela sem uma lista lateral.
 
 **Capas do catálogo:** um jogo que ainda não está instalado não tem capa em disco, então a loja baixa os
 `icon.png` do catálogo para `cache/loja/` logo depois de pegar a lista (são alguns KB cada) e `store_icon()`
@@ -933,6 +943,7 @@ tem essa marca pode ser desinstalado — um jogo escrito à mão nunca é apagad
   HOME volta ao menu (se o erro foi no firmware, ele recarrega do disco).
 - `doodle.exe --check`: compila tudo sem abrir janela e lista os erros.
 - `show_debug_message(...)` escreve na janela de console do simulador.
+- `doodle.exe --debug`: pausa na primeira instrução da VM. No prompt, `continue` segue, `step` avança um opcode, `inspect` mostra arquivo/linha e valores locais/da pilha/campos, `b arquivo:linha` adiciona breakpoint, `d arquivo:linha` remove e `quit` interrompe a execução.
 - Erros comuns:
 
 | Mensagem | Causa |
@@ -948,18 +959,20 @@ tem essa marca pode ser desinstalado — um jogo escrito à mão nunca é apagad
 
 ### 15.1 De propósito
 
-O Doodle é um console pequeno por decisão de projeto: a graça é fazer jogo com a régua da época. Estes
-números são fixos, e o simulador mede o que o jogo gasta para você saber onde está antes de rodar no
-hardware da Fase 3 (aperte **F3** para ver, ou rode com `--fps`).
+O Doodle é um console pequeno por decisão de projeto: a graça é fazer jogo com a régua da época. Os
+limites de desenho e mídia abaixo são os orçamentos atuais do simulador; aperte **F3** ou rode com `--fps`.
+A cadência é escolhida por jogo via `fps:` em `info.txt`, sem teto global (seção 3).
 
 | Limite | Valor | O que acontece ao passar |
 |---|---|---|
 | Tela | 320 × 180, 16:9 | Fixo: não há como pedir outra resolução |
 | Texto | Tamanho mínimo 9 | Menor que isso vira mancha, então o console desenha em 9 |
-| Quadros | 60 por segundo | O console espera o vsync |
+| Quadros | Por jogo: `0` livre ou qualquer inteiro positivo | Sem teto global; jogos sem `fps:` conservam o vsync padrão do host |
 | Triângulos | 30 000 por quadro | Aviso no terminal e o contador fica vermelho |
 | Desenhos | 600 por quadro | Idem |
 | Mídia | 8 MB de textura e som carregados | Idem |
+| Estado Doo | Perfil oficial de 32 MiB por jogo, estimado após os callbacks de cada quadro | O jogo é suspenso com diagnóstico ao exceder. A conta cobre valores VM alcançáveis (objetos, arrays, structs e strings), não é uma quota do processo nem inclui bytecode, alocador C++, drivers ou GPU; não a trate como teto físico garantido |
+| Armazenamento de jogos | 2048 MiB cumulativos em `games/` | Instalação pela loja e catálogo local recusa pacote que ultrapasse o espaço livre; saves, firmware e cache ficam fora da conta |
 | Luzes | 8 por quadro | A nona é recusada (`light_point` devolve `false`) |
 | Vozes de áudio | 24 ao mesmo tempo, como o PS1 | A mais antiga (fora as de loop e posicionais) cede o lugar |
 | Jogadores | 2 controles | O teclado conta como jogador 1 |

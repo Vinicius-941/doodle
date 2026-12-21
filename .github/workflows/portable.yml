@@ -1,0 +1,23 @@
+name: Portable runtime
+
+on:
+  push:
+    branches: [main, codex/doodle-platform-separation-20261212]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the portable source boundary
+        run: python3 scripts/check_portable_dependencies.py
+      - name: Configure platform independent targets
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDOODLE_BUILD_SDL_HOST=OFF
+      - name: Build VM, SDK, and headless runtime tests
+        run: cmake --build build --parallel
+      - name: Run portable tests, including real firmware and game sources
+        run: ctest --test-dir build --output-on-failure
+      - name: Run the no-window console host against real sources
+        run: ./build/doodle-headless --root . --frames 240 --trace

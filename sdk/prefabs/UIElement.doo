@@ -9,8 +9,8 @@ var w = 60
 var h = 18
 var visible = true
 var alpha = 1
-var color = 0xFFFFFF
-var accent = 0x3A7BFF   // cor de destaque quando está com o foco (o Canvas passa a dele)
+var color = 0x67450E
+var accent = 0xA56800   // dourado do foco no sistema Doodle
 
 function paint(focused, t) {}
 function focusable() { return false }

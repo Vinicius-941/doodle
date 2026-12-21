@@ -1,6 +1,7 @@
 // Doo compiler: source -> tokens -> AST -> bytecode for the VM.
 #pragma once
 #include "vm.h"
+std::set<std::string> completeD(const VM&,const std::string& source);
 
 struct SourceFile {
     std::string file, source;

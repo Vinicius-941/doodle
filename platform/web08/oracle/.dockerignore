@@ -1,0 +1,6 @@
+*
+!portal/
+!portal/**
+!web08/
+!web08/**
+web08/node_modules

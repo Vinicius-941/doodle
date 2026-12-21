@@ -7,6 +7,8 @@
 #include "compiler.h"
 #include "obj.h"
 #include "physics.h"
+#include "frame_clock.h"
+#include "input.h"
 #include "save.h"
 #include "texto.h"
 #include "wav.h"
@@ -302,6 +304,23 @@ int main() {
 }
 
 static int run() {
+    using FrameClockTime = FrameClock::Clock;
+    const auto t0 = FrameClockTime::time_point{};
+    FrameClock clock(t0);
+    CHECK(std::fabs(clock.advance(t0 + std::chrono::milliseconds(16)) - 0.016) < 1e-9);
+    CHECK(clock.advance(t0 + std::chrono::milliseconds(216)) == 0.1);  // long stalls keep the old cap
+    CHECK(clock.advance(t0 + std::chrono::milliseconds(200)) == 0);    // never return negative elapsed time
+    CHECK(std::fabs(clock.advance(t0 + std::chrono::milliseconds(500), std::nullopt) - 0.3) < 1e-9);
+
+    DigitalInputState input;
+    input.set(BTN_A, true);
+    CHECK(input.held(BTN_A) && input.justPressed(BTN_A));
+    input.beginFrame();
+    CHECK(input.held(BTN_A) && !input.justPressed(BTN_A));
+    input.set(BTN_A, false);
+    input.beginFrame();
+    CHECK(!input.held(BTN_A) && !input.justPressed(BTN_A));
+
     VM vm;
     registerPhysics(vm);
     vm.addNative("system_launch", [](Instance&, std::vector<Value>&) { return Value(); });

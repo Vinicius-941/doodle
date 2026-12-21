@@ -65,6 +65,24 @@ void registerStdlib(VM& vm) {
     vm.constants["pi"] = Value(3.14159265358979323846);
 
     // --- números ---
+    vm.addNative("approach", [](Instance&, std::vector<Value>& a) {
+        const double from = argNum(a, 0), to = argNum(a, 1), step = argNum(a, 2);
+        if (!(step >= 0)) throw std::runtime_error("approach: o passo precisa ser positivo ou zero");
+        return Value(from < to ? std::min(from + step, to) : std::max(from - step, to));
+    });
+    vm.addNative("smoothstep", [](Instance&, std::vector<Value>& a) {
+        const double lo = argNum(a, 0), hi = argNum(a, 1), x = argNum(a, 2);
+        if (!(hi > lo)) throw std::runtime_error("smoothstep: o fim precisa ser maior que o início");
+        const double t = std::clamp((x - lo) / (hi - lo), 0., 1.);
+        return Value(t * t * (3 - 2 * t));
+    });
+    vm.addNative("wrap", [](Instance&, std::vector<Value>& a) {
+        const double x = argNum(a, 0), lo = argNum(a, 1), hi = argNum(a, 2);
+        if (!(hi > lo)) throw std::runtime_error("wrap: o fim precisa ser maior que o início");
+        double offset = std::fmod(x - lo, hi - lo);
+        double result = offset < 0 ? hi + offset : lo + offset;
+        return Value(result >= hi ? lo : result);
+    });
     one("abs", std::fabs);
     one("sqrt", std::sqrt);
     one("floor", std::floor);
@@ -257,6 +275,42 @@ void registerStdlib(VM& vm) {
     });
 
     // --- arrays: começam em 0, como na GML ---
+    vm.addNative("range",[](Instance&,std::vector<Value>& a){
+        if(a.empty()||a.size()>3)throw std::runtime_error("range(fim) ou range(início, fim, passo)");
+        double x=a.size()==1?0:std::get<double>(a[0]),end=std::get<double>(a[a.size()==1?0:1]),step=a.size()==3?std::get<double>(a[2]):1;
+        if(!std::isfinite(x)||!std::isfinite(end)||!std::isfinite(step)||step==0)throw std::runtime_error("range: limites ou passo inválidos");
+        auto result=std::make_shared<Array>();
+        for(;step>0?x<end:x>end;x+=step){
+            if(result->size()>=262144||x+step==x)throw std::runtime_error("range excede 262144 elementos ou não avança");
+            result->emplace_back(x);
+        }
+        return Value(result);
+    });
+    vm.addNative("assert",[](Instance&,std::vector<Value>& a){
+        if(a.empty()||!std::get<bool>(a[0]))throw std::runtime_error(a.size()>1?toString(a[1]):"assert falhou");
+        return Value(true);
+    });
+    vm.addNative("bytes_length",[](Instance&,std::vector<Value>& a){return Value(double(std::get<std::string>(a.at(0)).size()));});
+    vm.addNative("array_contains",[](Instance&,std::vector<Value>& a){
+        auto p=argArray(a,0,"array_contains");
+        for(auto& v:*p)if(static_cast<ValueBase&>(v)==static_cast<ValueBase&>(a.at(1)))return Value(true);
+        return Value(false);
+    });
+    vm.addNative("array_sum", [](Instance&, std::vector<Value>& a) {
+        auto& values = *argArray(a, 0, "array_sum");
+        double total = 0;
+        for (size_t i = 0; i < values.size(); ++i) {
+            auto n = std::get_if<double>(&values[i]);
+            if (!n) throw std::runtime_error("array_sum: esperava um número no índice " + std::to_string(i));
+            total += *n;
+        }
+        return Value(total);
+    });
+    vm.addNative("array_reverse", [](Instance&, std::vector<Value>& a) {
+        auto& values = *argArray(a, 0, "array_reverse");
+        std::reverse(values.begin(), values.end());
+        return Value();
+    });
     vm.addNative("array_length", [](Instance&, std::vector<Value>& a) {
         return Value((double)argArray(a, 0, "array_length")->size());
     });

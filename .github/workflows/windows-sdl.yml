@@ -1,0 +1,57 @@
+name: Windows SDL production host
+
+on:
+  push:
+    branches: [main, codex/doodle-platform-separation-20261212]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-sdl:
+    runs-on: windows-latest
+    env:
+      VCPKG_INSTALLATION_ROOT: C:\vcpkg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/cache@v4
+        with:
+          path: build/vcpkg_installed
+          key: windows-vcpkg-x64-${{ hashFiles('vcpkg.json') }}
+      - name: Configure SDL production host
+        run: >-
+          cmake -S . -B build
+          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+          -DCMAKE_BUILD_TYPE=Release
+          -DDOODLE_BUILD_SDL_HOST=ON
+      - name: Build SDL console and portable tests
+        run: cmake --build build --config Release --parallel
+      - name: Verify app-local runtime DLLs
+        run: |
+          foreach ($pattern in @('SDL2.dll', 'SDL2_image.dll', 'SDL2_ttf.dll', '*curl*.dll', '*crypto*.dll')) {
+            if (-not (Get-ChildItem .\build\Release -Filter $pattern -File)) { throw "Runtime DLL matching $pattern missing beside doodle.exe" }
+          }
+      - name: Run portable tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check SDL console command line
+        run: .\build\Release\doodle.exe --help
+      - name: Exercise real firmware, games, store, and install flow
+        run: |
+          python scripts/make_linux_smoke_catalog.py build/local-catalog build/Release/doo-tool.exe
+          $env:SDL_AUDIODRIVER = 'dummy'
+          .\build\Release\doodle.exe --root . --catalog build/local-catalog --smoke
+      - name: Package Windows console with app-local DLLs
+        run: .\scripts\empacotar.ps1
+      - name: Run extracted Windows package with the local smoke catalog
+        run: |
+          Expand-Archive -Path dist\Doodle.zip -DestinationPath build\unpacked
+          $package = (Resolve-Path build\unpacked\Doodle).Path
+          $catalog = (Resolve-Path build\local-catalog).Path
+          $env:SDL_AUDIODRIVER = 'dummy'
+          & "$package\doodle.exe" --root $package --catalog $catalog --smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Doodle-Windows
+          path: dist/Doodle.zip
+          if-no-files-found: error

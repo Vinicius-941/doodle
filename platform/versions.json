@@ -1,0 +1,18 @@
+{
+  "console": "0.9.8b",
+  "system": "0.8.0",
+  "emulator": "0.5.2",
+  "sdk": "0.6.3",
+  "doo": "0.4.0",
+  "compiler": "0.4.0",
+  "vm": "0.4.0",
+  "graphics": "0.3.0",
+  "physics": "0.3.0",
+  "audio": "0.3.0",
+  "website": "0.2.0",
+  "api": "0.3.0",
+  "runtimeContract": "0.5",
+  "bytecode": 1,
+  "dgame": 1,
+  "dsave": 1
+}

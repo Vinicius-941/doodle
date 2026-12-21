@@ -16,6 +16,20 @@ gera o `catalogo.txt`. Precisa do simulador compilado (usa `build\Release\doodle
 publicar com o código, use `publicar.ps1 -Fonte`. O segundo põe a pasta no ar. No console, a loja aparece na terceira coluna do menu:
 **A** instala (ou abre, se já estiver instalado) e **X** atualiza a lista.
 
+## Instalar de catálogo local
+
+Para catalogar ou instalar de uma pasta sem rede, use `scripts/catalogo-local.ps1`. Por exemplo:
+
+```powershell
+.\scripts\catalogo-local.ps1 -Catalogo .\store-backend\loja -Listar
+.\scripts\catalogo-local.ps1 -Catalogo .\store-backend\loja -Instalar quadrado
+```
+
+O auxiliar reutiliza o mesmo formato publicado, confere tamanho e caminhos, instala em uma pasta parcial
+e preserva jogos já existentes. Se `loja.pub` estiver configurada, o pacote precisa estar assinado. Para
+usar a própria tela da Loja sem servidor, informe no campo Loja das Configurações uma URI como
+`file:///C:/Doodle/catalogo`; ela lê o mesmo `catalogo.txt` e as subpastas de jogos do catálogo publicado.
+
 O endereço fica salvo em `saves/sistema.sav`, na chave `loja`, e o padrão é `http://localhost:8080`.
 
 ## Assinatura

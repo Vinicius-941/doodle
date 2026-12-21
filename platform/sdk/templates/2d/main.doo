@@ -1,0 +1,34 @@
+object Jogador
+
+var x = 300
+var y = 160
+var ritmo = 180
+var cor = 0
+var paleta = [0xFFC927, 0x4AD9D1, 0xFF6790]
+var dica = "Direcional para mover. A muda a cor."
+
+function create() {
+    frame_rate(0)
+    cor = save_get("cor", 0) % array_length(paleta)
+    if (language() == "en") { dica = "Move with the D-pad. A changes color." }
+}
+
+function step() {
+    x = clamp(x + direction_x() * ritmo * delta_time, 28, 572)
+    y = clamp(y - direction_y() * ritmo * delta_time, 67, 242)
+    if (button_check_pressed(btn_a)) {
+        cor = (cor + 1) % array_length(paleta)
+        save_set("cor", cor)
+        audio_play_tone(440 + cor * 110, 75)
+    }
+    if (button_check_pressed(btn_b)) { instance_destroy() }
+}
+
+function draw() {
+    draw_clear(0x111922)
+    draw_text(24, 15, "Doodle 2D", 24, 0xFFFFFF)
+    draw_rectangle(20, 59, 600, 231, 0x263446)
+    draw_rectangle(x + 3, y + 5, 40, 40, 0x14212E)
+    draw_rectangle(x, y, 40, 40, paleta[cor])
+    draw_text(24, 307, dica, 20, 0xF1F6FC)
+}

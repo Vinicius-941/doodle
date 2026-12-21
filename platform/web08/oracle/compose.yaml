@@ -1,0 +1,60 @@
+name: doodle
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: doodle08
+      MYSQL_USER: doodle
+      MYSQL_PASSWORD_FILE: /run/secrets/db
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/root
+    secrets: [db, root]
+    volumes:
+      - ./private/mysql:/var/lib/mysql
+      - socket:/var/run/mysqld
+    network_mode: none
+    command: --skip-networking --innodb-buffer-pool-size=64M --max-connections=16 --performance-schema=OFF --temptable-max-ram=16M --binlog-expire-logs-seconds=86400
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--socket=/var/run/mysqld/mysqld.sock"]
+      interval: 10s
+      retries: 20
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DOODLE_HOME: /data
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=144
+      DOODLE_SOCKET: /var/run/mysqld/mysqld.sock
+    secrets: [db]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./private/data:/data
+      - socket:/var/run/mysqld:ro
+    ports: ["127.0.0.1:17808:17808"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:17808/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      retries: 3
+    logging:
+      options: {max-size: "10m", max-file: "4"}
+  tunnel:
+    profiles: [public]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    command: tunnel --no-autoupdate --edge-ip-version auto run --token-file /run/secrets/tunnel
+    secrets: [tunnel]
+secrets:
+  db: {file: ./private/db}
+  root: {file: ./private/root}
+  tunnel: {file: ./private/tunnel}
+volumes:
+  socket:
