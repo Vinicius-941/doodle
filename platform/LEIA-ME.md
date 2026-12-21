@@ -1,21 +1,28 @@
-# Doodle 0.9.7 · Windows x64
+# Doodle 0.9.8a · Windows x64
+
+A Loja abre direto no catálogo online. X sincroniza e B retorna à biblioteca.
+
+## Arena online
+
+Em Perfil use Start e vincule a conta no site. Abra Quadrado 0.6.0 e pressione Select. São necessários dois a quatro jogadores com contas distintas. Pegue cinco pontos brancos para vencer. B volta ao modo solo. Quem atualizar uma instalação existente pode precisar reinstalar Quadrado pela loja, pois a atualização conserva jogos anteriores. A versão anterior do emulador não tem as funções da arena. Para ver o ranking abra a Central Online, Biblioteca, Quadrado e consulte arena_wins. É preciso ativar a visibilidade em Conta para aparecer no ranking.
+
 
 ## Retomar uma partida
 
 Abra HOME e aguarde o menu antes de fechar a janela. Ao iniciar novamente o mesmo jogo no mesmo perfil, o console tenta recuperar os objetos e campos Doo, inclusive vetores, listas, estruturas e referências compartilhadas. Continuar ou confirmar Sair do jogo descarta o ponto temporário. O carregamento consome o ponto uma vez. Mudanças no bytecode ou no save invalidam a retomada. O limite é 8 MiB serializados, com profundidade até 80 e espaço disponível na RAM do jogo. O modo watch e o depurador não restauram a cena. Continue salvando normalmente. Áudio, relógios, recursos nativos e estado interno de física não fazem parte da cena.
 
-## Envio automático opcional
+## Sincronização automática opcional
 
-Requer o servidor local com API 0.1.1 deste pacote D. Atualize o código do servidor preservando a configuração e o banco existentes e reinicie o serviço. Vincule o perfil e envie ou baixe o save manualmente pela tela Progresso para estabelecer uma base por jogo. Na pasta do console execute `packages.exe cloud on profile` para ativar ou `packages.exe cloud off profile` para desativar no perfil atual.
+Requer o servidor local com API 0.2.0 deste pacote D. Atualize o código do servidor preservando a configuração e o banco existentes e reinicie o serviço. Vincule o perfil e envie ou baixe o save manualmente pela tela Progresso para estabelecer uma base por jogo. Na pasta do console execute `packages.exe cloud on profile` para ativar ou `packages.exe cloud off profile` para desativar no perfil atual.
 
-Ao voltar à biblioteca, o console tenta enviar o save alterado em segundo plano. Se a cópia remota mudou, a API recusa a substituição. A próxima saída tenta novamente. Para resolver divergências, exporte uma cópia local antes de escolher Enviar ou Baixar manualmente. Não há download automático.
+Ao voltar à biblioteca, o console tenta enviar o save alterado em segundo plano. Se a cópia remota mudou, a API recusa a substituição. A próxima saída tenta novamente. Para resolver divergências, exporte uma cópia local antes de escolher Enviar ou Baixar manualmente. Ao iniciar o jogo com sincronização ativa, o console baixa uma atualização se a cópia local ainda corresponde à última base comum. Se ambas mudaram, a cópia local permanece ativa e o arquivo .sync.conflict sinaliza o conflito. O primeiro vínculo exige uma transferência manual.
 
 
 Extraia a pasta inteira em um local com permissão de escrita. Abra **doodle.exe** e aguarde o Linux iniciar. A janela usa OpenGL. Em caso de falha, consulte failure.log, boot.log, qemu.log e console.log nessa pasta. Não execute a partir do visualizador de ZIP.
 
 Use as setas para o direcional. Z, X, A e S correspondem a A, B, X e Y. Q e W são L2 e R2, Enter é Start, Backspace é Select e Esc é HOME. F3 alterna o monitor. Em Controles, troque posições com esquerda e direita. Segure HOME por 2,5 segundos no menu para recuperar o padrão.
 
-O carrossel inclui Quadrado e Vale das Moedas, Configurações e Loja. Abra a loja com Z e instale DooCraft pelo catálogo local gratuito. S abre a ficha de um jogo. Para remover, pressione A na ficha e confirme. Saves ficam separados em saves/ e permanecem ao remover. Cada instalação extraída tem seus próprios dados. Não substitua a pasta de uma versão anterior.
+O carrossel inclui Quadrado e Vale das Moedas, Configurações e Loja. Abra a loja com Z e instale DooCraft pela Loja online gratuita. S abre a ficha de um jogo. Para remover, pressione A na ficha e confirme. Saves ficam separados em saves/ e permanecem ao remover. Cada instalação extraída tem seus próprios dados. Não substitua a pasta de uma versão anterior.
 
 Na edição D, abra um terminal na pasta do programa e execute .\doo.cmd help. O guia em sdk/LEIA-ME.md mostra como criar, compilar e depurar um projeto. Para transferir um pacote entre instalações, feche o console e copie ID.dgame para catalog/ no destino, mantendo o nome. Para atualizar um ID existente use install no SDK. Abra a loja para validar e instalar.
 
@@ -27,7 +34,7 @@ Consulte versions.json na raiz. Console indica a distribuição. Sistema, emulad
 
 O endereço padrão é https://omniconvert.tech/. O servidor continua hospedado no PC do projeto. Se você administra uma instância própria na mesma máquina, configure http://127.0.0.1:17808/ em shop/url.txt. Abra esse endereço e clique em Entrar / Cadastrar. Na edição D, web08/README.md explica como iniciar o serviço, habilitar moderação e administrar o banco. A edição U usa o servidor já ativo pelo endereço em shop/url.txt.
 
-Entre na loja e pressione a tecla A duas vezes para sincronizar. Start na loja online alterna a atualização automática durante as sincronizações de jogos instalados pela mesma fonte na 0.8.
+Entre na loja e pressione a tecla A para sincronizar. Start na loja online alterna a atualização automática durante as sincronizações de jogos instalados pela mesma fonte na 0.8.
 
 Para vincular o perfil ativo, entre em Perfil e pressione Enter. No site, abra Vincular console e digite o código. Confirme com Z no console. Em Progresso, Enter envia e Backspace baixa o save do jogo selecionado, após confirmação. O servidor guarda uma cópia por jogo e conta.
 
@@ -35,7 +42,7 @@ Para vincular o perfil ativo, entre em Perfil e pressione Enter. No site, abra V
 
 Se o servidor 0.8 estiver desligado, **portal.exe** abre a versão estática sem contas. O endereço local é http://127.0.0.1:17806/ e o conteúdo fica em portal/. Para encerrar, execute `.\portal.exe stop` no PowerShell nesta pasta. Só uma cópia do portal atende por vez. Encerre a anterior antes de trocar de instalação. Cada edição inclui os três jogos públicos. A edição U também serve os jogos localmente.
 
-Na Loja, pressione a tecla A do teclado duas vezes (botão X do console) para entrar na loja online e sincronizar. O Doodle inicia o servidor local se necessário. O servidor continua ativo ao sair. O catálogo local funciona sem internet. A edição D tem ferramentas para criar pacotes e atualizar o índice. Veja shop/Loja.md.
+Na Loja, pressione a tecla A do teclado (botão X do console) para sincronizar. O Doodle inicia o servidor local se necessário. O servidor continua ativo ao sair. O catálogo local funciona sem internet. A edição D tem ferramentas para criar pacotes e atualizar o índice. Veja shop/Loja.md.
 
 **Configurações → Wi-Fi** exibe redes, intensidade e estado. Confirme uma rede conhecida para conectar ou a rede ativa para desconectar. A alteração afeta a conexão do PC. Para redes novas, use a lista de redes do Windows que se abre e informe a senha lá. Se o Windows bloquear a busca, confira a permissão de localização para aplicativos de desktop.
 
@@ -49,7 +56,7 @@ Nos dois menus, X do console (tecla A) atualiza a lista. O sistema utiliza os ad
 
 **Transferir progresso.** Em Progresso, escolha o jogo. Q (L2) exporta o progresso ativo para transfer/ID.dsave. W (R2) importa esse arquivo para o perfil atual após confirmação. Para transferir entre perfis, exporte, mude de perfil, escolha o mesmo jogo e importe. Retire o arquivo da pasta após a transferência. Uma nova exportação não sobrescreve um arquivo existente. A CLI também usa o perfil ativo.
 
-**Loja online.** Abra a loja e pressione a tecla A para entrar no catálogo online. A loja usa o servidor local por padrão. Consulte shop/Loja.md para conectar um endereço HTTPS ou preparar um catálogo com a edição D. A comunicação usa a rede do PC.
+**Loja online.** A loja abre direto no catálogo online de omniconvert.tech. Consulte shop/Loja.md para conectar um endereço HTTPS ou preparar um catálogo com a edição D. A comunicação usa a rede do PC.
 
 **Migrar da 0.5.** Feche o console e guarde uma cópia da pasta antiga. A opção Sistema da 0.5 pode instalar a 0.6 em paralelo com o ZIP e o SHA-256 da mesma edição. Também é possível extrair em outra pasta e, com as duas versões fechadas, copiar saves e screenshots da instalação anterior. O SDK e os pacotes de jogos continuam compatíveis com o formato 0.5.
 
@@ -69,8 +76,8 @@ Esc abre o menu rápido durante a partida. Use cima, baixo e Z para continuar, s
 
 ### Atualizar sem rede
 
-1. Use uma distribuição Windows Doodle compatível e de origem confiável. A edição D precisa do pacote D. Confira a procedência separadamente. O hash detecta corrupção e não autentica o autor.
-2. Coloque o ZIP e o arquivo de texto com o SHA-256 hexadecimal na pasta updates, com os nomes Doodle.zip e Doodle.sha256. Reserve espaço para uma segunda instalação e feche outras instâncias.
+1. Use uma distribuição Windows Doodle compatível e de origem confiável. A edição D precisa do pacote D. O atualizador exige um manifesto assinado para a edição correta.
+2. Use Procurar para consultar o servidor ou coloque o pacote e seu manifesto em updates com os nomes Doodle.zip e Doodle.manifest. Reserve espaço para uma segunda instalação e feche outras instâncias.
 3. Em Sistema, escolha Procurar ou Instalar e confirme. Aguarde a extração. A nova instalação fica em uma subpasta de updates indicada em installed.txt. Em caso de erro consulte updates/error.txt.
 4. Feche a versão atual e abra o novo doodle.exe. A cópia leva os jogos instalados, os saves, as fotos e os diretórios de catálogo ausentes no novo pacote. Projetos do SDK ficam na pasta original. A pasta antiga permanece disponível para retorno. Os dados das duas cópias passam a evoluir separadamente.
 

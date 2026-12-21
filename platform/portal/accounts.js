@@ -14,10 +14,10 @@ async function identify(){
  el('status').textContent='● '+games.length+' jogos disponíveis';
  document.querySelector('.box p').textContent=location.host;document.querySelector('.orange').textContent='Doodle Online';
  document.querySelector('.stamp').innerHTML='<b>www.</b> Doodle<br>CLUBE ONLINE';
- document.querySelector('footer').lastChild.textContent='Doodle Online | Edição 0.1 | Melhor visualizado em 800 × 600'
+ document.querySelector('footer').lastChild.textContent='Doodle Online | Edição 0.2 | Melhor visualizado em 800 × 600'
 }
 function login(){
- return '<h1>Acesso ao portal</h1><form data-api="account">'+field('Nome de usuário','name','text','minlength="3" maxlength="24" autocomplete="username"')+field('Senha · mínimo de 10 caracteres','password','password','minlength="10" maxlength="128"')+'<button>Entrar</button> <button value="new">Criar conta</button></form><p>Use uma senha exclusiva para esta edição de testes. Seu nome será público nas avaliações e nos jogos enviados.</p>'
+ return '<h1>Acesso ao portal</h1><form data-api="account">'+field('Nome de usuário','name','text','minlength="3" maxlength="24" autocomplete="username"')+field('Senha · mínimo de 10 caracteres','password','password','minlength="10" maxlength="128"')+'<p>Código do autenticador ou recuperação (se ativo)<br><input name="otp" autocomplete="one-time-code"></p><button>Entrar</button> <button value="new">Criar conta</button></form><p>Use uma senha exclusiva para esta edição de testes. Seu nome será público nas avaliações e nos jogos enviados.</p>'
 }
 async function community(page,key){
  if(!enabled)return;
@@ -26,6 +26,7 @@ async function community(page,key){
  if(page==='jogo'){
   const game=games.find(x=>x.id===key);if(!game)return;
   const info=await api('game/'+key);if(hash!==location.hash)return;
+  for(const shot of info.screens||[])main.insertAdjacentHTML('beforeend','<a href="/api/shot/'+key+'/'+shot.slot+'"><img width="146" alt="Captura de tela" src="/api/shot/'+key+'/'+shot.slot+'"></a> ')
   const starred=member.stars?.includes(key)
   main.insertAdjacentHTML('beforeend','<hr>'+info.downloads+' downloads &nbsp; '+(member.id?go(starred?'Remover dos favoritos':'★ Favoritar','star/'+key):'<a href="#conta">Entre para avaliar</a>')+'<h2>Opinião dos leitores</h2>'+info.reviews.map(x=>'<p><b>'+esc(x.username)+'</b> '+('★'.repeat(x.rating))+'<br>'+esc(x.body)+(member.moderator?go('Remover','remove/'+key+'/'+x.username):'')+'</p>').join('')+(member.id?'<form data-api="review/'+key+'"><label>Nota <select name="rating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label>'+field('Comentário','body','text','maxlength="500"')+'<button>Enviar opinião</button></form>':''));return
  }

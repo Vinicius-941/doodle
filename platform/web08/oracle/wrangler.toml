@@ -1,0 +1,13 @@
+name = "doodle-catalog"
+main = "edge.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = false
+routes = [
+ { pattern = "doodle.omniconvert.tech/*.dgame", zone_name = "omniconvert.tech" },
+ { pattern = "doodle.omniconvert.tech/*.png", zone_name = "omniconvert.tech" }
+]
+[[r2_buckets]]
+binding = "GAMES"
+bucket_name = "doodle-catalog"
+[vars]
+FILL = "no"

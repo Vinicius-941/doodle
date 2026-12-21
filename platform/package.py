@@ -24,6 +24,8 @@ cp('out/doodle.cpio',u/'os')
 cp('platform/versions.json',u)
 cp('out/doodle.exe',u)
 cp('out/packages.exe',u)
+for item in ('browser.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','webview/runtimes/win-x64/native/WebView2Loader.dll'):cp('out/'+item,u)
+for item in ['LICENSE.txt','NOTICE.txt']:cp('out/webview/'+item,u/'licenses'/('WebView2-'+item))
 cp('platform/host/font',u/'font')
 cp('firmware/icons',u/'firmware/icons')
 cp('firmware/doodle.png',u/'firmware')
@@ -59,11 +61,11 @@ sp.run(['out/packages.exe','shelf',u/'portal'],check=True)
 (u/'shop/url.txt').write_text('https://omniconvert.tech/',encoding='ascii')
 cp('platform/Loja.md',u/'shop')
 (u/'transfer'/'LEIA-ME.txt').write_text('ID.dsave - L2 / R2 em Progresso. Veja LEIA-ME.md.',encoding='utf8')
-(u/'updates'/'LEIA-ME.txt').write_text('Doodle.zip + Doodle.sha256\nConsulte LEIA-ME.md antes de instalar.',encoding='utf8')
+(u/'updates'/'LEIA-ME.txt').write_text('Doodle.zip + Doodle.manifest\nConsulte LEIA-ME.md antes de instalar.',encoding='utf8')
 cp(u,d)
 cp('platform/sdk',d/'sdk')
 for file in P('platform/web08').iterdir():
-    if file.is_file() and file.suffix in ('.js','.sql','.md','.json','.ps1') and not file.name.startswith('.'):
+    if file.name!="Sign-Release.ps1" and file.is_file() and file.suffix in ('.js','.sql','.md','.json','.ps1') and not file.name.startswith('.'):
         (d/'web08').mkdir(exist_ok=True)
         cp(file,d/'web08')
 cp('platform/sdk/doo.cmd',d)
@@ -71,12 +73,21 @@ cp('sdk/prefabs',d/'sdk/prefabs')
 cp('out/doo-tool.exe',d/'sdk')
 cp('out/gltf.exe',d/'sdk')
 cp('platform/host/manifest.ps1',d/'sdk')
-for folder in (u,d):
+server=u.parent/'Server'
+server.mkdir()
+for file in ('google-cloud.sh','google.yaml','edge.mjs','wrangler.toml','Dockerfile','compose.yaml','manage.sh','.dockerignore','LEIA-ME.md'):
+    cp(P('platform/web08/oracle')/file,server/file)
+cp(d/'web08',server/'web08')
+cp('platform/portal',server/'portal')
+(server/'seed').mkdir()
+for file in (u/'portal').iterdir():
+    if file.suffix in ('.json','.dgame','.png'):cp(file,server/'seed'/file.name)
+for folder in (u,d,server):
     name='Doodle-'+version+'-'+folder.name
-    with zipfile.ZipFile(dist/(name+'-Windows.zip'),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
+    with zipfile.ZipFile(dist/(name+('-Linux.zip' if folder==server else '-Windows.zip')),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as z:
         for f in folder.rglob('*'):
             if f.is_file() and f.suffix not in ['.log','.sav','.cfg','.bak']:z.write(f,name+'/'+f.relative_to(folder).as_posix())
     import hashlib
-    archive=dist/(name+'-Windows.zip')
+    archive=dist/(name+('-Linux.zip' if folder==server else '-Windows.zip'))
     archive.with_suffix('.sha256').write_text(hashlib.sha256(archive.read_bytes()).hexdigest(),encoding='ascii')
     print(name,flush=True)

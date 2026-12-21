@@ -9,12 +9,86 @@ var speed = 120
 var colors = [0xFFCC00, 0x40E0D0, 0xFF5080]
 var ci = 0
 
+var onlineMode = false
+var retry = 0
+var delay = 0
+var sequence = 0
+var previousRoom = ""
+var attempts = 0
+var team = [0xFFCC00, 0x40E0D0, 0xFF5080, 0xB795FF]
+
+function arenaStep() {
+    draw_clear(0x101820)
+    if (button_check_pressed(btn_b)) {
+        if (online_connected()) { room_leave() }
+        onlineMode = false
+        previousRoom = ""
+        return
+    }
+    retry -= delta_time
+    if (!online_connected()) {
+        if (retry <= 0) { online_connect() retry = 4 }
+        draw_text(36, 66, "Conectando ao Doodle Online", 14, 0xFFCC00)
+        draw_text(36, 91, "Vincule a conta em Perfil. B: voltar", 10, 0xFFFFFF)
+        return
+    }
+    if (room_id() == "") {
+        if (retry <= 0) {
+            if (previousRoom != "" && attempts < 2) { room_join(previousRoom) attempts += 1 }
+            else { room_match() }
+            retry = 2
+        }
+        draw_text(55, 78, "Procurando uma sala...", 14, 0xFFCC00)
+        return
+    }
+    previousRoom = room_id()
+    attempts = 0
+    retry = 0
+    delay -= delta_time
+    if (delay <= 0) {
+        var mask = 0
+        if (button_check(btn_left)) { mask += 1 }
+        if (button_check(btn_right)) { mask += 2 }
+        if (button_check(btn_up)) { mask += 4 }
+        if (button_check(btn_down)) { mask += 8 }
+        sequence += 1
+        network_send("move", "" + sequence + ":" + mask)
+        delay = 0.05
+    }
+    var state = arena_state()
+    if (array_length(state) != 17) { return }
+    var mine = state[0]
+    var i = 0
+    while (i < 4) {
+        var k = 5 + i * 3
+        if (state[k] >= 0) {
+            draw_text(9 + i * 76, 5, "P" + (i + 1) + "  " + state[k + 2], 12, team[i])
+            if (i == mine) { draw_rectangle(state[k] - 2, state[k+1] - 2, 24, 24, 0xFFFFFF) }
+            draw_rectangle(state[k], state[k+1], 20, 20, team[i])
+        }
+        i += 1
+    }
+    if (state[4] >= 0) {
+        draw_text(95, 75, "P" + (state[4]+1) + " venceu!", 18, 0xFFFFFF)
+    } else {
+        if (state[1] < 2) { draw_text(53, 77, "Aguardando outro jogador", 13, 0xFFFFFF) }
+        else { draw_rectangle(state[2]-4, state[3]-4, 8, 8, 0xFFFFFF) }
+    }
+    draw_text(10, 164, "Você: P" + (mine+1) + "    Pegue 5 pontos     B: sair", 10, team[mine])
+}
+
 function create() {
     ci = save_get("cor", 0) % array_length(colors)   // a última cor escolhida fica salva
     show_debug_message("quadrado: create")
 }
 
 function step() {
+    if (!onlineMode && button_check_pressed(btn_select)) {
+        onlineMode = true
+        retry = 0
+        attempts = 0
+    }
+    if (onlineMode) { arenaStep() return }
     if (button_check(btn_right)) { x += speed * delta_time }
     if (button_check(btn_left))  { x -= speed * delta_time }
     if (button_check(btn_down))  { y += speed * delta_time }
@@ -34,7 +108,7 @@ function step() {
     draw_clear(0x101820)
     draw_rectangle(x, y, 20, 20, colors[ci])
     draw_text(10, 8, "Quadrado", 14, 0xFFFFFF)
-    draw_text(10, 166, "Setas: mover  Z: cor  X: sair", 10, 0x8090A0)
+    draw_text(10, 166, "A: cor   Select: arena online   B: sair", 10, 0x8090A0)
 }
 
 function destroy() {

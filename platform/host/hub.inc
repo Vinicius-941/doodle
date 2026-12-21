@@ -47,7 +47,7 @@ struct Desk {
             }
             sort(files.rbegin(),files.rend());for(auto& f:files)b.s(f);return;
         }
-        if(cmd==3){b.u(fs::exists("updates/Doodle.zip")&&fs::exists("updates/Doodle.sha256"));return;}
+        if(cmd==3){b.u(fs::exists("updates/Doodle.zip")&&fs::exists("updates/Doodle.manifest"));return;}
         if(cmd==4){
             auto exe=fs::absolute("packages.exe").wstring();
             if(_wspawnl(_P_WAIT,exe.c_str(),exe.c_str(),L"upgrade",(wchar_t*)nullptr)!=0)throw runtime_error("Falha na atualização local. Consulte updates/error.txt");
@@ -61,7 +61,7 @@ struct Desk {
             }
             return;
         }
-        if(cmd==20){b.u(fs::exists(root()/"account.key"));return;}
+        if(cmd==20){b.u(fs::exists(fs::path("saves/account.key")));return;}
         if(cmd==21||cmd==22){
             auto file=fs::path("shop/automatic.cfg");
             if(cmd==22){if(fs::exists(file))fs::remove(file);else persist(file,"on");}
@@ -70,12 +70,20 @@ struct Desk {
         if(cmd==23){
             if(!task.valid())throw runtime_error("Operação ausente");
             if(task.wait_for(chrono::milliseconds(0))!=future_status::ready){b.u(0);return;}
-            int status=task.get();if(status)throw runtime_error("Confira a conta e a conexão com o portal.");
+            int status=task.get();if(status&&taskCode==26)throw runtime_error("Servidor de atualização indisponível.");if(status)throw runtime_error("Confira a conta e a conexão com o portal.");
             b.u(1);
-            if(taskCode==15){ifstream file(root()/"link.txt");string code;file>>code;b.s(code);}
+            if(taskCode==24){
+                b.u(fs::exists(fs::path("saves/auto-sync")));ifstream f(root()/"online.txt");string row;
+                for(int i=0;i<300&&getline(f,row);++i)if(!row.empty())b.s(row);
+                b.s("");
+            }
+            if(taskCode==15){ifstream file(fs::path("saves/link.txt"));string code;file>>code;b.s(code);}
             return;
         }
-        if(cmd>=15&&cmd<=19){
+        if(cmd==25){
+            auto file=fs::path("saves/auto-sync");if(fs::exists(file))fs::remove(file);else ofstream(file)<<"1";return;
+        }
+        if(cmd==26||cmd==24||(cmd>=15&&cmd<=19)){
             if(task.valid())throw runtime_error("Operação em andamento");
             if(id.empty())id="profile";
             if(!doodle::ProgramContext::validProgramId(id))throw runtime_error("ID");

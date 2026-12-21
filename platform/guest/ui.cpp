@@ -11,7 +11,7 @@
 
 namespace ui {
 namespace {
-enum class Page { Home, Store, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity, Hub, Online, Devices };
+enum class Page { Home, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity, Hub, Online, Devices, Account, System, Tools, Wizard, Center, Power, Downloads, Storage, Messages, Browser, Keyboard };
 struct Usage {
     uint64_t milliseconds=0, order=0, sessions=0, longest=0;
     bool favorite=false;
@@ -38,9 +38,9 @@ void refreshActivity() {
 }
 struct State {
     Page page = Page::Home;
-    bool boot = true, fromStore = false, waitRelease = false;
+    bool boot = true, waitRelease = false;
     double since = -1, visual = 0, repeatAt = 0, holdHome = -1;
-    int home = 0, store = 0, row = 0, category = 0, repeat = -1, dateField = 0;
+    int home = 0, row = 0, category = 0, repeat = -1, dateField = 0;
     std::tm edit{};
     string detailId;
 } s;
@@ -60,8 +60,9 @@ const char* tr(const char* pt, const char* en) { return cfg.english ? en : pt; }
 int size(int normal, int large) { return cfg.large ? large : normal; }
 bool down(int b) { return (pressed & (1u << b)) != 0; }
 int wrap(int n, int count) { return (n % count + count) % count; }
-void click() { if (cfg.volume[0] && cfg.volume[3]) tone(624, 20); }
-void accept() { if (cfg.volume[0] && cfg.volume[3]) tone(832, 37); }
+bool muteUI=false;
+void click() { if (!muteUI&&cfg.volume[0] && cfg.volume[3]) tone(624, 20); }
+void accept() { if (!muteUI&&cfg.volume[0] && cfg.volume[3]) tone(832, 37); }
 string icon(const string& name) { return "firmware/icons/" + name + ".png"; }
 string cover(const Game& g, bool shop) { return (shop ? "catalog/" : "games/") + g.id + "/icon.png"; }
 string title(const Game& g) { return g.title.empty() ? g.id : g.title; }
@@ -74,8 +75,8 @@ void page(Page next, int row=0) {
     s.page = next;
     s.row = row;
     s.repeat = -1;
-    if (next == Page::Home || next == Page::Store)
-        s.visual = next == Page::Home ? s.home : s.store;
+    if (next == Page::Home)
+        s.visual = s.home;
 }
 
 // Round only the outer corners of keycaps and focus marks. Covers keep their
@@ -137,36 +138,14 @@ const char* action(const Game& g) {
     if (!g.version.empty() && g.version != installed->version) return tr("Atualizar","Update");
     return tr("Jogar","Play");
 }
-void openOrInstall(const Game& game) {
-    const auto* installed = findGame(library,game.id);
-    const string id = game.id; // Installation refreshes both lists.
-    if (installed && (game.version.empty() || game.version == installed->version)) {
-        launch(id);
-        return;
-    }
-    if (install(id)) {
-        s.home = int(library.size()) + 1;
-        for (int i=0;i<int(catalog.size());++i) if (catalog[i].id==id) s.store=i;
-        s.visual=s.store;
-        accept();
-    }
-}
 void lines(string,int,int,int,int);
 bus::Packet request(unsigned,string);
 #include "shop.inc"
-void carouselInput(bool shop, int horizontal) {
-    if(shop&&down(BTN_X)){enterOnline();return;}
-    if (!shop && down(BTN_SELECT)) {storageView=false;
-        favoritesOnly=false;
-        refreshActivity();
-        page(Page::Activity);
-        click();
-        return;
-    }
-    const int count = shop ? int(catalog.size()) : int(library.size())+2;
-    if (shop && down(BTN_B)) { page(Page::Home); return; }
+#include "desk.inc"
+void carouselInput(int horizontal) {
+    const int count=int(library.size())+3;
     if (!count) return;
-    int& cursor = shop ? s.store : s.home;
+    int& cursor = s.home;
     cursor = wrap(cursor,count);
     if (horizontal && count>1) {
         int next = cursor + horizontal;
@@ -174,47 +153,26 @@ void carouselInput(bool shop, int horizontal) {
         s.visual += cursor - next;
         click();
     }
-    const bool isGame = shop || cursor < int(library.size());
-    if (isGame && down(BTN_Y)) {
-        s.detailId = (shop ? catalog : library)[cursor].id;
-        s.fromStore = shop;
-        page(Page::Details);
-    } else if (down(BTN_A)) {
+    const bool isGame = cursor < int(library.size());
+    if(down(BTN_A)){
         accept();
-        if (shop) openOrInstall(catalog[cursor]);
-        else if (isGame) launch(library[cursor].id);
-        else if (cursor == int(library.size())) page(Page::Settings,s.category);
-        else page(Page::Store);
+        if(isGame){s.detailId=library[cursor].id;page(Page::Details);}
+        else if(cursor==int(library.size()))dash.go(Page::Browser);
+        else if(cursor==int(library.size())+1)page(Page::Settings,s.category);
+        else enterOnline();
     }
 }
-#include "desk.inc"
-void carousel(bool shop) {
+void carousel() {
     const int games = int(library.size());
-    const int count = shop ? int(catalog.size()) : games+2;
-    if (shop) {
-        constexpr uint32_t capacity = 2048000000u;
-        const uint32_t used = std::min(storageUsed,capacity);
-        header("storefront",tr("Loja","Store"),bytes(capacity-used)+tr(" livres"," free"));
-        pill(347,53,263,6,3,c.shade);
-        if(used)pill(347,53,std::max(6.,263.*used/capacity),6,3,c.accent);
-        key(401,66,"X",tr("Loja online","Online store"),214);
-        pill(31,63,168,28,14,c.shade);
-        text(tr("Catálogo local","Local catalog"),115,65,size(16,18),c.detail,1,152);
-        if (!count) {
-            image(icon("storefront"),320,178,88,88);
-            text(tr("Catálogo vazio","Empty catalog"),320,235,size(24,29),c.ink);
-            key(32,316,"B",tr("Voltar","Back"),200);
-            return;
-        }
-    }
-    if(!shop)homeTop();
-    const int selected = wrap(shop ? s.store : s.home,count);
+    const int count = games+3;
+    homeTop();
+    const int selected = wrap(s.home,count);
     if (cfg.reduce || std::abs(selected-s.visual)<.002) s.visual=selected;
     else s.visual += (selected-s.visual)*(1-std::exp(-16.*std::clamp(dt,.001,.2)));
     const int nearest = int(std::floor(s.visual+.5));
     const int focused = wrap(nearest,count);
-    const int centerY = shop ? 168 : 145;
-    const double distance = shop ? 230. : 251.;
+    const int centerY = 145;
+    const double distance = 251.;
     // Draw the focus last so it remains legible during a rapid reversal.
     for (int delta : {-2,2,-1,1,0}) {
         if (count == 1 && delta) continue;
@@ -225,37 +183,28 @@ void carousel(bool shop) {
         double k = std::max(0.,1.-std::abs(shift));
         k = k*k*(3-2*k);
         const double alpha = (cfg.contrast?.61:.42)+(cfg.contrast?.39:.58)*k;
-        const int width = int(std::lround(shop ? 132+86*k : 166+128*k));
+        const int width = int(std::lround(166+128*k));
         const int height = int(std::lround(width*.5625));
         const int l=x-width/2, t=centerY-height/2;
         pill(l-7,t-2,width+14,height+14,16,c.ink,alpha*.13);
-        pill(l-8,t-8,width+16,height+16,17,c.accent,alpha*k*(dock&&!shop?.18:1));
+        pill(l-8,t-8,width+16,height+16,17,c.accent,alpha*k*(dock?.18:1));
         pill(l-5,t-5,width+10,height+10,14,0xffffff,alpha);
-        if (shop || index<games) {
-            const Game& g = (shop ? catalog : library)[index];
-            image(cover(g,shop),x,centerY,width,height,alpha);
+        if (index<games) {
+            const Game& g = library[index];
+            image(cover(g,false),x,centerY,width,height,alpha);
         } else {
             const int side=int(height*.66);pill(x-height*.43,centerY-height*.43,height*.86,height*.86,height/2,c.shade,alpha);
-            image(icon(index==games?"gear":"storefront"),x,centerY,side,side,alpha);
+            image(icon(index==games?"globe":index==games+1?"gear":"storefront"),x,centerY,side,side,alpha);
         }
     }
-    const string name = shop ? title(catalog[focused]) :
-        focused<games ? title(library[focused]) : focused==games ?
+    const string name = focused<games ? title(library[focused]) : focused==games ? tr("Navegador","Browser") : focused==games+1 ?
         tr("Configurações","Settings") : tr("Loja","Store");
-    if(shop)text(name,320,239,size(23,27),c.ink,1,565);
-    else homeBottom(name,focused,count);
-    if (shop) {
-        const auto& g = catalog[focused];
-        text(metadata(g),320,273,size(16,19),c.detail,1,570);
-        key(32,316,"A",action(g),194);
-        key(245,316,"Y",tr("Detalhes","Details"),200);
-        key(493,316,"B",tr("Voltar","Back"),133);
-    }
+    homeBottom(name,focused,count);
 }
 
 void activityInput(int dx,int dy) {
     if(down(BTN_B)) { page(Page::Home); return; }
-    if(dx || down(BTN_SELECT)) {
+    if(dx) {
         int view=wrap((storageView?2:favoritesOnly?1:0)+(dx?dx:1),3);storageView=view==2;favoritesOnly=view==1;
         refreshActivity();
         s.row=0;
@@ -275,7 +224,7 @@ void activity() {
     header("clock",storageView?tr("Armazenamento","Storage"):favoritesOnly?tr("Favoritos","Favorites"):tr("Recentes","Recent"),
         storageView?bytes(2048000000u-std::min(2048000000u,storageUsed))+tr(" livres"," free"):tr("Tempo de jogo","Time played"));
     const int count=int(recent.size());
-    if(!count)text(favoritesOnly?tr("Use Y na ficha para favoritar.","Press Y in details to add favorites."):
+    if(!count)text(favoritesOnly?tr("Escolha Favoritar na ficha.","Select Favorite in game details."):
         tr("Abra um jogo para começar.","Launch a game to get started."),320,159,size(20,24),c.detail);
     const int first=std::clamp(s.row-2,0,std::max(0,count-5));
     for(int i=first;i<std::min(count,first+5);++i){
@@ -312,16 +261,16 @@ void lines(string value, int y, int limit, int rows, int font) {
         text(line,320,y+row*(font+6),font,c.detail,1,562);
     }
 }
-void detailsInput() {
-    const auto* game = findGame(s.fromStore ? catalog : library,s.detailId);
+void detailsInput(int delta) {
+    const auto* game = findGame(library,s.detailId);
     const bool installed = findGame(library,s.detailId)!=nullptr;
-    const auto back = s.fromStore ? Page::Store : Page::Home;
+    const auto back = Page::Home;
     if (!game) { page(back); return; }
     if (s.page==Page::Delete) {
         if (down(BTN_B)) { page(Page::Details); return; }
         if (down(BTN_A)) {
             if (removeGame(s.detailId)) {
-                s.home = s.fromStore ? int(library.size())+1 : std::min(s.home,int(library.size()));
+                s.home = std::min(s.home,int(library.size()));
                 page(back);
             } else page(Page::Details);
             return;
@@ -329,26 +278,26 @@ void detailsInput() {
         return;
     }
     if (down(BTN_B)) { page(back); return; }
-    if (down(BTN_Y) && installed) {
+    if(delta){s.row=wrap(s.row+delta,3);click();}
+    if (down(BTN_A)&&s.row==1 && installed) {
         auto& item=usage[s.detailId];
         item.favorite=!item.favorite;
         saveConfig();
         accept();
         return;
     }
-    if (down(BTN_X) && installed) { page(Page::Delete); return; }
+    if (down(BTN_A)&&s.row==2 && installed) { page(Page::Delete); return; }
     if (down(BTN_A)) {
-        if (s.fromStore) openOrInstall(*game);
-        else launch(s.detailId);
+        launch(s.detailId);
         return;
     }
 }
 void details() {
-    const auto* game = findGame(s.fromStore ? catalog : library,s.detailId);
-    if (!game) { page(s.fromStore ? Page::Store : Page::Home); return; }
+    const auto* game = findGame(library,s.detailId);
+    if (!game) { page(Page::Home); return; }
     const bool installed = findGame(library,s.detailId)!=nullptr;
     if (s.page==Page::Delete) {
-        image(cover(*game,s.fromStore),320,80,180,99);
+        image(cover(*game,false),320,80,180,99);
         text(tr("Remover o jogo?","Remove this game?"),320,154,size(26,31),c.ink);
         text(title(*game),320,200,size(21,24),c.ink,1,570);
         text(tr("Seus dados salvos serão mantidos.","Your saves will be kept."),320,242,size(18,21),c.detail);
@@ -360,7 +309,7 @@ void details() {
     pill(-44,-140,305,305,150,c.accent,.24);
     pill(24,25,236,138,19,c.ink,.10);
     pill(24,18,236,138,19,0xffffff);
-    image(cover(*game,s.fromStore),142,87,218,123);
+    image(cover(*game,false),142,87,218,123);
     text(title(*game),279,35,size(26,30),c.ink,0,336);
     string info=metadata(*game);
     auto it=usage.find(game->id);
@@ -368,14 +317,12 @@ void details() {
         text(string(tr("Tempo de jogo","Time played"))+"  "+duration(it->second.milliseconds),280,114,size(16,19),c.detail,0,328);
     text(info,280,82,size(17,20),c.detail,0,325);
     lines(game->description,177,size(57,48),3,size(18,21));
-    if(installed) {
-        bool fav=it!=usage.end()&&it->second.favorite;
-        key(32,278,"Y",fav?tr("Desfavoritar","Unfavorite"):tr("Favoritar","Favorite"),219);
-        text(tr("Select na tela inicial para recentes","Select on Home for recent games"),608,279,size(16,19),c.detail,2,350);
+    string actions[]={tr("Jogar","Play"),usage[s.detailId].favorite?tr("Desfavoritar","Unfavorite"):tr("Favoritar","Favorite"),tr("Remover","Remove")};
+    for(int i=0;i<3;i++){
+        pill(26+i*199,249,190,44,18,i==s.row?c.selected:c.shade);
+        text(actions[i],121+i*199,256,size(19,22),i==s.row?c.onSelected:c.ink,1,179);
     }
-    key(32,316,"A",s.fromStore ? action(*game) : tr("Jogar","Play"),194);
-    if (installed) key(245,316,"X",tr("Remover","Remove"),210);
-    key(493,316,"B",tr("Voltar","Back"),133);
+    key(28,316,"A",actions[s.row],288);key(475,316,"B",tr("Voltar","Back"),148);
 }
 
 std::tm localTime() {
@@ -457,16 +404,16 @@ void restoreKeys() {
 }
 int rowCount() {
     switch (s.page) {
-    case Page::Controls:return BTN_HOME;
+    case Page::Controls:return BTN_HOME+1;
     case Page::Clock:return 5;
     case Page::Calendar:return 6;
-    case Page::Settings:return 8;
+    case Page::Settings:return 15;
     default:return 4;
     }
 }
 #include "radios.inc"
 void settingsInput(int dx,int dy) {
-    if(s.page==Page::Devices){radioInput(dy);return;}
+    if(s.page==Page::Devices){radioInput(dx,dy);return;}
     if (s.page==Page::Calendar) { editCalendar(dx,dy);return; }
     if (down(BTN_B)) {
         if (s.page==Page::Settings) page(Page::Home);
@@ -478,7 +425,7 @@ void settingsInput(int dx,int dy) {
         if (s.page==Page::Settings) s.category=s.row;
         click();
     }
-    if (s.page==Page::Controls && down(BTN_X)) { restoreKeys();return; }
+    if (s.page==Page::Controls && s.row==BTN_HOME) { if(down(BTN_A))restoreKeys();return; }
     if (!dx && !down(BTN_A)) return;
     if (!dx) dx=1;
     switch (s.page) {
@@ -489,6 +436,13 @@ void settingsInput(int dx,int dy) {
             if (dx<0) return;
             const Page dest[]={Page::Clock,Page::Sound,Page::Controls,Page::Access};
             s.category=s.row;
+            if(s.row==8){dash.go(Page::Account);return;}
+            if(s.row==9){tab=0;openTab();return;}
+            if(s.row==10){storageView=true;favoritesOnly=false;refreshActivity();page(Page::Activity);return;}
+            if(s.row==11){dash.go(Page::Tools);return;}
+            if(s.row==12){dash.go(Page::Downloads);return;}
+            if(s.row==13){dash.go(Page::Power);return;}
+            if(s.row==14){dash.go(Page::System);return;}
             if(s.row>=6){scanRadio(s.row-6);return;}
             page(dest[s.row-2]);
             accept();
@@ -536,7 +490,7 @@ Option setting(int i) {
         const char* regions[]={tr("Brasil","Brazil"),tr("Estados Unidos","United States"),"Portugal",tr("Reino Unido","United Kingdom")};
         if (i==0) return {tr("Idioma","Language"),cfg.english?"English":"Português (Brasil)"};
         if (i==1) return {tr("Região","Region"),regions[cfg.region]};
-        const char* names[]={tr("Data e hora","Date and time"),tr("Áudio","Audio"),tr("Controles","Controls"),tr("Acessibilidade","Accessibility"),"Wi-Fi","Bluetooth"};
+        const char* names[]={tr("Data e hora","Date and time"),tr("Áudio","Audio"),tr("Controles","Controls"),tr("Acessibilidade","Accessibility"),"Wi-Fi","Bluetooth",tr("Conta","Account"),tr("Perfis","Profiles"),tr("Armazenamento","Storage"),tr("Preferências","Preferences"),"Downloads",tr("Energia","Power"),tr("Sistema","System")};
         return {names[i-2],"",true};
     }
     case Page::Clock:
@@ -554,7 +508,7 @@ Option setting(int i) {
         const char* names[]={tr("Geral","Master"),tr("Música","Music"),tr("Efeitos","Effects"),tr("Sistema","System")};
         return {names[i],std::to_string(cfg.volume[i])+"%"};
     }
-    case Page::Controls:return {button(i),button(cfg.keys[i])};
+    case Page::Controls:if(i==BTN_HOME)return {tr("Restaurar padrões","Reset controls"),"",true};return {button(i),button(cfg.keys[i])};
     case Page::Access: {
         const char* modes[]={tr("Padrão","Default"),tr("Deuteranopia","Deuteranopia"),tr("Protanopia","Protanopia"),tr("Tritanopia","Tritanopia")};
         if (i==0) return {tr("Texto maior","Large text"),option(cfg.large)};
@@ -590,7 +544,7 @@ void settings() {
         const int color=focus?c.onSelected:c.ink;
         pill(27,y,582,pitch-4,14,focus?c.selected:c.shade,focus?1:.37);
         if(s.page==Page::Settings){
-            const char* symbols[]={"text-aa","globe","clock","speaker-high","game-controller","palette","globe","speaker-high"};
+            const char* symbols[]={"text-aa","globe","clock","speaker-high","game-controller","palette","globe","speaker-high","globe","game-controller","image","palette","globe","power","gear"};
             pill(35,y+(pitch-4)/2-15,30,30,12,0xffffff);
             image(icon(symbols[i]),50,y+(pitch-4)/2,21,21);
         }else if(focus)pill(37,y+(pitch-17)/2,4,14,2,color);
@@ -614,7 +568,7 @@ void settings() {
         rect(616,start,3,pitch*visible-3,c.shade);
         rect(616,start+(pitch*visible-3)*first/count,3,(pitch*visible-3)*visible/count,c.ink);
     }
-    if (s.page==Page::Controls) key(32,316,"X",tr("Restaurar padrões","Restore defaults"),281);
+    if (s.page==Page::Controls&&s.row==BTN_HOME) key(32,316,"A",tr("Restaurar","Reset"),281);
     else key(32,316,"A",s.page==Page::Calendar ? tr("Salvar","Save") :
              setting(s.row).opens ? tr("Abrir","Open") : tr("Alterar","Change"),220);
     key(470,316,"B",s.page==Page::Calendar?tr("Cancelar","Cancel"):tr("Voltar","Back"),160);
@@ -660,27 +614,34 @@ void frame() {
         welcome(now-s.since);
         return;
     }
-    s.boot=false;
+    try{
+        if(s.boot){
+            s.boot=false;dash.read();
+            if(!dash.setup&&s.page==Page::Home){dash.go(Page::Wizard);s.waitRelease=true;}
+        }
+        dash.update();
+        if(job&&s.page!=Page::Online)onlineInput(0,0);
+    }catch(const std::exception& e){error=e.what();}
     if (s.waitRelease && !held) s.waitRelease=false;
     if (!error.empty()) {
         if (down(BTN_B)||down(BTN_A)||down(BTN_HOME)) error.clear();
-    } else if(s.page==Page::Online&&job){onlineInput(0,0);
     } else if (down(BTN_HOME)) {
         dock=false;s.holdHome=now;
-        page(Page::Home);
+        if(s.page==Page::Center)page(Page::Home);else{dash.go(Page::Center);dash.source=Page::Home;}
     } else if (s.holdHome>=0 && (held & (1u<<BTN_HOME))) {
-        if (now-s.holdHome>=2.5) { restoreKeys();s.holdHome=-1; }
+        if (now-s.holdHome>=1.4) {dash.go(Page::Power);dash.source=Page::Home;s.holdHome=-1;}
     } else if (!s.waitRelease) {
         s.holdHome=-1;
         const int b=navigation();
         const int dx=(b==BTN_RIGHT)-(b==BTN_LEFT);
         const int dy=(b==BTN_DOWN)-(b==BTN_UP);
-        if(s.page==Page::Online)onlineInput(dx,dy);
+        if(dash.panel()){try{dash.input(dx,dy);}catch(const std::exception& e){error=e.what();}}
+        else if(s.page==Page::Online)onlineInput(dx,dy);
         else if(s.page==Page::Hub)hubInput(dx,dy);
-        else if(s.page==Page::Home&&(dock||dy||down(BTN_START)))dockInput(dx,dy);
-        else if (s.page==Page::Home || s.page==Page::Store) carouselInput(s.page==Page::Store,dx);
+        else if(s.page==Page::Home&&(dock||dy))dockInput(dx,dy);
+        else if (s.page==Page::Home) carouselInput(dx);
         else if (s.page==Page::Activity) activityInput(dx,dy);
-        else if (s.page==Page::Details || s.page==Page::Delete) detailsInput();
+        else if (s.page==Page::Details || s.page==Page::Delete) detailsInput(dx+dy);
         else settingsInput(dx,dy);
     }
     c=colors();
@@ -693,12 +654,14 @@ void frame() {
         return;
     }
     clear(c.paper);
-    if (s.page==Page::Home || s.page==Page::Store) carousel(s.page==Page::Store);
+    if(dash.panel())dash.draw();
+    else if (s.page==Page::Home) carousel();
     else if(s.page==Page::Online)onlineDraw();
     else if(s.page==Page::Hub)hubDraw();
     else if (s.page==Page::Activity) activity();
     else if (s.page==Page::Details || s.page==Page::Delete) details();
     else if(s.page==Page::Devices)radioDraw();
     else settings();
+    if(dash.dim)pill(0,0,640,360,0,0x201300,.23);
 }
 } // namespace ui

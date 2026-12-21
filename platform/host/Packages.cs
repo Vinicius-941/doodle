@@ -160,6 +160,11 @@ partial class Packages {
    }
  }
  static int Main(string[] a){
+   if(a.Length==2&&a[0]=="apply-signed"){try{return ApplySigned(int.Parse(a[1]));}catch{return 1;}}
+   if(a.Length==1&&a[0]=="check-feed"){try{CheckFeed();return 0;}catch{return 1;}}
+   if(a.Length==1&&a[0]=="fetch-signed"){try{FetchUpdate();return 0;}catch{return 1;}}
+   if(a.Length==1&&a[0]=="session"){RefreshAccount();return 0;}
+   if(a.Length==2&&a[0]=="live"){try{return Live(a[1]);}catch{return 1;}}
    try{
     using(var guard=new System.Threading.Mutex(false,@"Local\DoodlePackages05")){
      Check(guard.WaitOne(0),"Outra operação em andamento");

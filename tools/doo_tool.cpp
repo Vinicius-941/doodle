@@ -82,7 +82,7 @@ static void registerCompileEnvironment(VM& vm) {
                                      {"volume", Value(1.0)}, {"loop", Value(false)}, {"range", Value(20.0)}};
 
     const char* hostNatives[] = {
-        "language", "region", "audio_environment","cpu_last_frame","cpu_rate","ram_used", "ram_limit", "ram_largest_free", "input_unit", "ram_peak", "asset_read", "music_stream", "music_fade", "music_stop", "physics_alpha", "physics_rate", "frame_rate",
+        "online_connect","online_connected","online_username","achievement_unlock","achievement_progress","leaderboard_submit","leaderboard_read","room_create","room_join","room_match","room_leave","room_list","room_id","network_send","network_receive","network_ping","network_latency","arena_state", "language", "region", "audio_environment","cpu_last_frame","cpu_rate","ram_used", "ram_limit", "ram_largest_free", "input_unit", "ram_peak", "asset_read", "music_stream", "music_fade", "music_stop", "physics_alpha", "physics_rate", "frame_rate",
         "button_check_released", "direction_x", "direction_y", "audio_listener", "audio_play_at", "audio_stop_sound",
         "audio_play_loop", "audio_play_sound", "audio_play_tone", "audio_source_play", "audio_source_stop", "centered",
         "button_check", "button_check_pressed", "button_key", "button_name", "camera_set", "camera_set_ortho",

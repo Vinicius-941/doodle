@@ -14,7 +14,7 @@ string tabName(int i){
 bus::Packet request(unsigned cmd,string id=""){
     bus::Packet p;p.u(cmd);p.s(id);p.u(slot);
     auto reply=console::rpc(bus::DeskOp,p);
-    if(cmd<15||cmd>19)return reply;
+    if((cmd<15||cmd>19)&&cmd!=24&&cmd!=26)return reply;
     bus::Packet poll;poll.u(23);poll.s("");
     for(;;){
         clear(c.paper);image(icon("globe"),320,121,80,80);
@@ -28,6 +28,10 @@ bus::Packet request(unsigned cmd,string id=""){
 void toast(string n){note=n;noteUntil=now+2.2;}
 void openTab();
 #include "identity.inc"
+#include "panels.inc"
+int saveAction=0;
+const int saveOps[]={8,9,10,13,14,17,18};
+string saveLabel(){return std::vector<string>{tr("Copiar","Copy"),tr("Restaurar","Restore"),tr("Arquivar","Archive"),tr("Exportar","Export"),tr("Importar","Import"),tr("Enviar","Upload"),tr("Baixar","Download")}[saveAction-2];}
 void glyph(int i,int x,int y,int ink,int bg){
     if(!i){badge(x,y,who,30);return;}
     if(i==1){
@@ -77,7 +81,7 @@ void sizes(){
     auto b=request(7,items[s.row]);liveSize=b.u();slotSize=b.u();
 }
 void openTab(){
-    editMode=0;confirm=full=false;slot=1;items.clear();note.clear();page(Page::Hub);
+    saveAction=0;editMode=0;confirm=full=false;slot=1;items.clear();note.clear();page(Page::Hub);
     if(tab==0)s.row=who;
     if(tab==1){listFiles(6);for(auto& g:library)if(std::find(items.begin(),items.end(),g.id)==items.end())items.push_back(g.id);sizes();}
     if(tab==2)listFiles(2);
@@ -85,11 +89,11 @@ void openTab(){
         for(auto& e:usage)if(e.second.order)items.push_back(e.first);
         std::stable_sort(items.begin(),items.end(),[](const string& a,const string& b){return usage.at(a).milliseconds>usage.at(b).milliseconds;});
     }
-    if(tab==4)ready=request(3).u();
+    if(tab==4&&!interrupted){dash.go(Page::System);dash.source=Page::Home;}
 }
 void dockInput(int dx,int dy){
     if(!dock){dock=true;click();return;}
-    if(dy||down(BTN_B)||down(BTN_START)){dock=false;click();return;}
+    if(dy||down(BTN_B)){dock=false;click();return;}
     if(dx){tab=wrap(tab+dx,5);click();}
     if(down(BTN_A)){try{openTab();accept();}catch(const std::exception& e){error=e.what();page(Page::Home);}}
 }
@@ -101,7 +105,7 @@ string actionLabel(int cmd){
     if(cmd==8)return tr("Copiar progresso para o slot?","Copy progress to this slot?");
     if(cmd==9)return tr("Substituir o progresso atual?","Replace current progress?");
     if(cmd==10)return tr("Arquivar esta cópia?","Archive this copy?");
-    return tr("Instalar a atualização local?","Install local update?");
+    return tr("Instalar a atualização?","Install update?");
 }
 void hubInput(int dx,int dy){
     try{
@@ -120,20 +124,27 @@ void hubInput(int dx,int dy){
             return;
         }
         if(tab==4){
-            if(down(BTN_X)&&interrupted){request(5);fetch();tab=1;openTab();return;}
+            if(dy&&interrupted){s.row=1-s.row;click();return;}
             if(down(BTN_A)){
-                if(interrupted){request(5);fetch();return;}
-                ready=request(3).u();if(ready){op=4;confirm=true;}else toast(tr("Nenhum pacote encontrado","No package found"));
+                if(interrupted){request(5);fetch();if(s.row){tab=1;openTab();}else page(Page::Home);return;}
+                ready=request(3).u();if(!ready){request(26);ready=request(3).u();}if(ready){op=4;confirm=true;}else toast(tr("Nenhuma atualização","Up to date"));
             }
             return;
         }
         if(items.empty())return;
-        int step=tab==1?dx:dx+dy;
+        int step=tab==1?(saveAction==0?dx:0):dx+dy;
         if(step){s.row=wrap(s.row+step,int(items.size()));click();if(tab==1)sizes();}
         if(tab==1){
-            if(dy){slot=wrap(slot+dy,4);sizes();click();}
-            op=down(BTN_START)&&liveSize?17:down(BTN_SELECT)?18:down(BTN_L)&&liveSize?13:down(BTN_R)?14:down(BTN_A)&&slot&&liveSize?8:down(BTN_X)&&slotSize?9:down(BTN_Y)&&slot&&slotSize?10:0;
-            confirm=op!=0;
+            if(dy){saveAction=wrap(saveAction+dy,9);click();}
+            if(saveAction==1&&dx){slot=1+wrap(slot-1+dx,3);sizes();click();}
+            if(down(BTN_A)){
+                if(saveAction<2){saveAction++;return;}
+                op=saveOps[saveAction-2];
+                if(((op==8||op==13||op==17)&&!liveSize)||((op==9||op==10)&&!slotSize)){
+                    op=0;toast(tr("Sem dados neste espaço","No data here"));return;
+                }
+                confirm=true;
+            }
         }
         if(tab==2&&down(BTN_A))full=!full;
         if(tab==3&&down(BTN_A)&&findGame(library,items[s.row]))launch(items[s.row]);
@@ -154,23 +165,23 @@ void hubDraw(){
     key(488,316,"B",tr("Voltar","Back"),136);
 if(tab==4){
         image("firmware/doodle.png",106,166,125,125);
-        string title=interrupted?tr("Sessão interrompida","Session interrupted"):full?tr("Cópia instalada","Copy installed"):tr("Atualização local","Local update");
+        string title=interrupted?tr("Sessão interrompida","Session interrupted"):full?tr("Cópia instalada","Copy installed"):tr("Atualizações","Updates");
         text(title,192,92,size(25,29),c.ink,0,421);
         auto line=[](string v,int y){text(v,192,y,size(17,20),c.detail,0,419);};
         if(interrupted){
             line(tr("A partida anterior terminou antes de sair.","The last session ended unexpectedly."),143);
             line(tr("Confira o progresso antes de continuar.","Check your saves before continuing."),175);
-            key(215,316,"X",tr("Ver progresso","Open saves"),230);
+            pill(188,216,398,41,16,c.selected);text(s.row?tr("Ver progresso","Open saves"):tr("Continuar","Continue"),385,224,19,c.onSelected);
         }else if(full){
             line(tr("Abra a nova pasta dentro de updates.","Open the new folder inside updates."),143);
             line(tr("O caminho está em installed.txt.","See installed.txt for the path."),175);
         }else{
             line("Doodle " DOODLE_CONSOLE "   /   OS " DOODLE_SYSTEM,132);
             line("Emulador " DOODLE_EMULATOR "    VM " DOODLE_VM,155);
-            line(tr("Coloque na pasta updates os arquivos","Put these files in the updates folder"),186);
-            line("Doodle.zip   +   Doodle.sha256",209);
+            line(tr("Procure uma versão assinada online.","Check for a signed release online."),186);
+            line("Doodle.zip   +   Doodle.manifest",209);
         }
-        if(!full)key(32,316,"A",interrupted?tr("Entendi","Dismiss"):ready?tr("Instalar","Install"):tr("Procurar","Check"),177);
+        if(!full)key(32,316,"A",interrupted?s.row?tr("Abrir","Open"):tr("Continuar","Continue"):ready?tr("Instalar","Install"):tr("Procurar","Check"),177);
     }else if(items.empty()){
         image(icon(symbols[tab]),320,137,75,75);
         text(tab==2?tr("F12 captura a tela","Press F12 to capture"):tr("Jogue para começar","Play to get started"),320,213,size(23,28),c.ink);
@@ -187,14 +198,14 @@ if(tab==4){
         if(tab==1){
             text(tr("Em uso","Active"),304,128,18,c.detail,0,128);
             text(liveSize?bytes(liveSize):"—",596,128,18,c.ink,2,144);
-            pill(293,170,316,73,17,c.selected);
-            text(slot?"Slot "+std::to_string(slot):tr("Automático","Automatic"),310,181,size(20,24),c.onSelected,0,165);
-            text(slotSize?bytes(slotSize):tr("Vazio","Empty"),591,182,18,c.onSelected,2,112);
-            text(tr("Cima / baixo troca o slot","Up / down changes slot"),310,211,16,c.onSelected,0,275);
-            text(tr("L2 Exportar   R2 Importar   •   Start Enviar   Select Baixar","L2 Export   R2 Import   •   Start Upload   Select Download"),320,270,size(17,20),c.detail);
-            if(slot&&liveSize)key(28,316,"A",tr("Copiar","Copy"),135);
-            if(slotSize)key(167,316,"X",tr("Restaurar","Restore"),157);
-            if(slot&&slotSize)key(330,316,"Y",tr("Arquivar","Archive"),145);
+            pill(293,165,316,42,17,saveAction==1?c.selected:c.shade);
+            text("<  Slot "+std::to_string(slot)+"  >",312,172,19,c.ink,0,160);
+            text(slotSize?bytes(slotSize):tr("Vazio","Empty"),590,172,18,c.ink,2,108);
+            string action=saveAction<2?tr("Selecionar","Select"):saveLabel();
+            pill(293,216,316,49,18,saveAction>=2?c.selected:c.shade);
+            text(saveAction>=2?action:tr("Ações","Actions"),450,226,20,c.ink,1,286);
+            text(std::to_string(saveAction+1)+" / 9",320,273,16,c.detail);
+            key(28,316,"A",action,320);
         }else{
             auto& u=usage.at(id);uint64_t total=0;for(auto& e:usage)total+=e.second.milliseconds;
             text(duration(u.milliseconds),307,117,size(30,34),c.ink,0,298);

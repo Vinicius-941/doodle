@@ -40,7 +40,7 @@ partial class Packages {
  static void Download(Uri origin,string name,string path,long limit){
     var q=(HttpWebRequest)WebRequest.Create(new Uri(origin,name));q.AllowAutoRedirect=false;
     if(origin.IsLoopback)q.Proxy=null;
-    q.Timeout=12000;q.ReadWriteTimeout=15000;q.UserAgent="Doodle/0.8";
+    q.Timeout=12000;q.ReadWriteTimeout=15000;q.UserAgent="Doodle/0.9.8b";
     using(var reply=(HttpWebResponse)q.GetResponse()){
         Check(reply.StatusCode==HttpStatusCode.OK&&reply.ContentLength<=limit,"Resposta inválida");
         using(var input=reply.GetResponseStream())using(var output=File.Open(path,FileMode.CreateNew)){

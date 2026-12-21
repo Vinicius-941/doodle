@@ -6,6 +6,7 @@
 #include "linux_audio.h"
 #include <SDL_image.h>
 #include <SDL_ttf.h>
+#include <deque>
 #include <windows.h>
 #include <process.h>
 #include <fstream>
@@ -47,6 +48,8 @@ static void persist(fs::path file,const string& s){
     if(!MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw runtime_error("Falha ao salvar");
 }
 #include <sstream>
+#include "system.inc"
+#include "live.inc"
 #include "hub.inc"
 #include "network.inc"
 #include "radios.inc"
@@ -118,7 +121,9 @@ int wmain(int argc,wchar_t** argv){
         SDL_GL_SetSwapInterval(0);
         if(auto icon=IMG_Load("firmware/doodle.png")){SDL_SetWindowIcon(window,icon);SDL_FreeSurface(icon);}
         fs::create_directories("saves");
-        Desk desk;Radios radios;StoreJob storeJob;bool swallowHome=false;uint64_t homeSince=0;Disk disk;Media media;Controls controls;
+        SystemService systemService;systemService.boot(!hidden&&!debug&&launch.empty()&&!(argc==2&&wstring(argv[1])==L"--updated"));
+        if(systemService.closing)return 0;
+        LiveLink live;Desk desk;Radios radios;StoreJob storeJob;bool swallowHome=false;uint64_t homeSince=0;Disk disk;Media media;Controls controls;
         if(!launch.empty()&&doodle::ProgramContext::validProgramId(launch)&&fs::exists(fs::path("catalog")/launch))disk.install(launch);
         LinuxAudio audio(media);
         GPU gpu(window,media,[&]{return media.id.empty()?doodle::ProgramContext::firmware():doodle::ProgramContext::game(media.id);});
@@ -170,6 +175,10 @@ int wmain(int argc,wchar_t** argv){
                     break;}
                 case RadioOp:if(!media.id.empty())throw runtime_error("firmware");radios.process(a,b,audio);break;
                 case ShopOp:if(!media.id.empty())throw runtime_error("firmware");storeJob.process(a,b,gpu);break;
+                case SystemOp:
+                    if(!media.id.empty())throw runtime_error("firmware");
+                    systemService.handle(a,b);break;
+                case OnlineGame:live.handle(a,b,media.id);break;
                 case DeskOp:if(!media.id.empty())throw runtime_error("firmware");desk.handle(a,b);break;
                 case QuickOp:{
                     if(media.id.empty())throw runtime_error("game");
@@ -181,7 +190,14 @@ int wmain(int argc,wchar_t** argv){
                 case Hello:{b.s(launch);b.u(debug);time_t t=time(nullptr);b.put(int64_t(t));tm local=*localtime(&t);b.u(int((_mkgmtime(&local)-t)/60));log<<"Linux connected\n";break;}
                 case List:b.u(disk.used());for(bool catalog:{false,true}){auto items=disk.list(catalog);b.u(items.size());for(auto& g:items){b.s(g.id);b.s(g.title);b.s(g.description);b.s(g.version);b.u(g.installed);b.u(g.bytes);}}break;
                 case Install:case Uninstall:{auto id=a.s();if(op==Install)disk.install(id);else disk.remove(id);log<<frame<<" disk "<<op<<" "<<id<<" used="<<disk.used()<<endl;gpu.reset();break;}
-                case Enter:{auto id=a.s();b.bytes=disk.launch(id);media.id=id;homeSince=0;try{persist(desk.root()/"running.dat",id);}catch(...){}resetTiming();gpu.reset();log<<frame<<" enter "<<id<<"\n";break;}
+                case Enter:{auto id=a.s();b.bytes=disk.launch(id);
+                    if(fs::exists(fs::path("saves/auto-sync"))&&fs::exists(desk.root()/(id+".sav"))){
+                        auto exe=fs::absolute("packages.exe").wstring();
+                        wstring key(id.begin(),id.end()),op=L"pull";
+                        if(desk.who)op+=L"p"+to_wstring(desk.who);
+                        _wspawnl(_P_WAIT,exe.c_str(),exe.c_str(),L"cloud",op.c_str(),key.c_str(),(wchar_t*)nullptr);
+                    }
+                    media.id=id;homeSince=0;try{persist(desk.root()/"running.dat",id);}catch(...){}resetTiming();gpu.reset();log<<frame<<" enter "<<id<<"\n";break;}
                 case PollHome:controls.poll();
                     if(!(controls.key&4096))homeSince=0;else if(!homeSince)homeSince=SDL_GetTicks64();
                     b.u(controls.quit||(homeSince&&SDL_GetTicks64()-homeSince>2200));break;
@@ -198,8 +214,8 @@ int wmain(int argc,wchar_t** argv){
                     gpu.reset();disk.install(media.id,updateHash);updateHash.clear();
                     log<<"reload ok "<<media.id<<"\n";break;}
                 case PauseTime:idle=a.get<double>();break;
-                case Leave:{swallowHome=false;
-                    if(fs::exists(desk.root()/"autosync.cfg")&&fs::exists(save)&&doodle::ProgramContext::validProgramId(media.id)){
+                case Leave:{live.close();swallowHome=false;
+                    if(fs::exists(fs::path("saves/auto-sync"))&&fs::exists(save)&&doodle::ProgramContext::validProgramId(media.id)){
                         auto exe=fs::absolute("packages.exe").wstring();
                         wstring key(media.id.begin(),media.id.end()),op=L"auto";
                         if(desk.who)op+=L"p"+to_wstring(desk.who);
@@ -263,6 +279,9 @@ int wmain(int argc,wchar_t** argv){
                 case Quit:done=true;break;
                 case Video:{
                     ++frame;controls.poll();audio.pumpMusic();
+                    if(frame==5&&!hidden)ofstream("updates/boot-ok")<<"ok";
+                    systemService.poll(media.id.empty()&&!storeJob.worker&&!desk.task.valid()&&!systemService.browser);
+                    if(systemService.closing)controls.quit=true;
                     double received=stamp();unsigned meshes=0,sprites=0;
                     if(a.bytes.size()<64)throw runtime_error("frame");
                     a.at=a.bytes.size()-64;double physics=a.get<double>(),gc=a.get<double>();auto objects=a.u(),allocations=a.u(),largest=a.u();double logic=a.get<double>(),cmd=a.get<double>();double now=a.get<double>();auto used=a.u(),peak=a.u(),avail=a.u();a.at=0;
@@ -328,7 +347,8 @@ int wmain(int argc,wchar_t** argv){
                         paused=!paused;if(paused)gpu.freeze();audio.pause(paused);resetTiming();mask&=4096;
                     }
                     controls.togglePause=false;oldMask=hidden?keys[frame]:controls.key;
-                    b.u(mask&8191);b.u(controls.pad!=nullptr);b.put(int64_t(time(nullptr)));b.u(controls.monitor||(mask&8192));b.u(paused);b.u(watch&&media.id==launch&&!media.id.empty());b.u(debug&&controls.debugBreak);controls.debugBreak=false;b.u(controls.quit||frame==limit);
+                    if(systemService.browser)mask=0;
+                    b.u(mask&8191);b.u(controls.pad!=nullptr);b.put(int64_t(time(nullptr)));b.u(controls.monitor||(mask&8192)||(!media.id.empty()&&SystemService::flag("developer")));b.u(paused);b.u(watch&&media.id==launch&&!media.id.empty());b.u(debug&&controls.debugBreak);controls.debugBreak=false;b.u(controls.quit||frame==limit);
                     if(frame==limit||controls.quit)controls.quit=true;
                     break;}
                 default:throw runtime_error("request");

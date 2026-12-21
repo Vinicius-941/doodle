@@ -1,0 +1,4 @@
+services:
+  tunnel:
+    network_mode: host
+    command: tunnel --no-autoupdate --edge-ip-version 6 run --token-file /run/secrets/tunnel

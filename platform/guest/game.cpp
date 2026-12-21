@@ -165,6 +165,21 @@ void runDoo(){
         if(!a.empty()){auto n=argNum(a,0);if(!isfinite(n)||n<0||(n>0&&n<.01))throw runtime_error("invalid FPS");fps=n;}
         return Value(fps);
     });
+    for(string op:{"online_connect","online_connected","online_username","achievement_unlock","achievement_progress","leaderboard_submit","leaderboard_read","room_create","room_join","room_match","room_leave","room_list","room_id","network_send","network_receive","network_ping","network_latency","arena_state"})vm.addNative(op,[op](Instance&,Args& a){
+        Packet p;p.s(op);
+        string key=a.empty()?"":toString(a[0]),arg=a.size()<2?"0":toString(a[1]);
+        if(key.size()>64||arg.size()>1024)return Value(false);
+        p.s(key);p.s(arg);
+        auto v=rpc(OnlineGame,p).s();
+        if(op=="arena_state"){
+            auto values=make_shared<Array>();istringstream in(v);int number;
+            while(in>>number)values->emplace_back(double(number));
+            return Value(values);
+        }
+        if(op=="online_username"||op=="room_id"||op=="network_receive")return Value(v);
+        if(op=="network_latency")return Value(double(atoi(v.c_str())));
+        return Value(v=="1");
+    });
     vm.addNative("language",[](Instance&,Args&){return Value(string(ui::cfg.english?"en":"pt-BR"));});
     vm.addNative("region",[](Instance&,Args&){static const char* names[]={"BR","US","PT","GB"};return Value(string(names[ui::cfg.region]));});
     vm.addNative("ram_largest_free",[](Instance&,Args&){return Value(double(ram::stats().largestFree));});

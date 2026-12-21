@@ -6,9 +6,9 @@ Abra portal.exe e acesse http://127.0.0.1:17806/ neste PC. Para usar essa altern
 
 ## Conectar o console
 
-O catálogo local continua disponível sem rede. Para usar outro catálogo, peça o endereço da pasta ao responsável pela loja. Na pasta shop ao lado de doodle.exe, crie url.txt com uma única linha contendo o endereço HTTPS da pasta que contém catalog.json. O endereço deve ser direto, sem parâmetros, credenciais ou redirecionamentos. Para desenvolvimento, também é possível usar HTTP em localhost.
+Para usar outro catálogo, peça o endereço da pasta ao responsável pela loja. Na pasta shop ao lado de doodle.exe, crie url.txt com uma única linha contendo o endereço HTTPS da pasta que contém catalog.json. O endereço deve ser direto, sem parâmetros, credenciais ou redirecionamentos. Para desenvolvimento, também é possível usar HTTP em localhost.
 
-Abra a Loja pelo carrossel. Pressione o botão X do console, tecla A do teclado, para alternar para a loja online. Pressione X novamente para sincronizar. Use cima e baixo para alternar entre todos, novos, atualizações e instalados. Use esquerda e direita para ver os jogos. Y abre a ficha. A confirma e B volta.
+Abra a Loja pelo carrossel. Pressione o botão X do console, tecla A do teclado, para sincronizar a loja online. Use cima e baixo para alternar entre todos, novos, atualizações e instalados. Use esquerda e direita para ver os jogos. Y abre a ficha. A confirma e B volta.
 
 A sincronização baixa a lista e as capas. O jogo é baixado após confirmação. A última lista recebida fica em shop/current. Em caso de erro, confira shop/error.txt. Para trocar de fornecedor, altere url.txt e sincronize de novo. O fornecedor precisa permanecer acessível até o fim do download.
 

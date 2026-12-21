@@ -19,14 +19,15 @@ string radioAction(){
     if(f&1)return tr("Desconectar","Disconnect");
     return f&2?tr("Conectar","Connect"):tr("Abrir redes do Windows","Open Windows networks");
 }
-void radioInput(int dy){
+int radioFocus=0;
+void radioInput(int dx,int dy){
     try{
         if(down(BTN_B)){
             if(choice){choice=false;return;}
             if(mode==2)scanRadio(1);else page(Page::Settings,s.category);
             return;
         }
-        if(down(BTN_Y)&&!choice){radio(4);return;}
+        if(dx&&!choice&&!searching){radioFocus=wrap(radioFocus+dx,mode==1?4:3);click();return;}
         if(searching){
             if(now<retry)return;retry=now+.15;
             auto result=radio(1);if(!result.u())return;
@@ -39,8 +40,9 @@ void radioInput(int dy){
             s.row=0;searching=false;return;
         }
         if(!choice){
-            if(mode==1&&down(BTN_START)){scanRadio(2);return;}
-            if(down(BTN_X)||(radios.empty()&&down(BTN_A))){scanRadio(mode);return;}
+            if(mode==1&&radioFocus==3&&down(BTN_A)){scanRadio(2);return;}
+            if(radioFocus==2&&down(BTN_A)){radio(4);return;}
+            if((radioFocus==1||radios.empty())&&down(BTN_A)){scanRadio(mode);return;}
             if(radios.empty())return;
             if(dy){s.row=wrap(s.row+dy,int(radios.size()));click();}
             if(down(BTN_A)){choice=true;accept();}
@@ -56,7 +58,7 @@ void radioInput(int dy){
 }
 void radioDraw(){
     string name=mode==0?"Wi-Fi":mode==1?"Bluetooth":tr("Saída de áudio","Audio output");
-    header(mode==0?"globe":mode==1?"game-controller":"speaker-high",name,mode==1?tr("Start   •   Áudio","Start   •   Audio"):"Windows");
+    header(mode==0?"globe":mode==1?"game-controller":"speaker-high",name,"Windows");
     if(choice&&!radios.empty()){
         text(radios[s.row].name,320,98,size(24,28),c.ink,1,550);
         text(radioAction()+"?",320,156,size(21,25),c.detail,1,560);
@@ -80,6 +82,11 @@ void radioDraw(){
         }
     }
     if(now<noteUntil)text(note,320,280,16,c.detail);
-    if(!searching){key(22,315,"A",tr("Escolher","Select"),146);key(177,315,"X",tr("Buscar","Scan"),128);}
-    key(325,315,"Y","Windows",146);key(492,315,"B",tr("Voltar","Back"),127);
+    if(!searching){
+        if(mode!=1&&radioFocus==3)radioFocus=0;
+        auto action=std::vector<string>{radioAction(),tr("Buscar","Scan"),"Windows",tr("Áudio","Audio")}[radioFocus];
+        key(22,315,"A",action,278);
+        text("<  "+action+"  >",360,314,17,c.ink,1,230);
+    }
+    key(492,315,"B",tr("Voltar","Back"),127);
 }

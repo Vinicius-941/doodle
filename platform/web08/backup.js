@@ -1,22 +1,23 @@
 // Daily snapshots. Keep referenced blobs outside the live upload directory.
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto')
 const {createReadStream}=require('node:fs')
-const tables=['members','games','proposals','stars','reviews','history','progress']
+const tables=['members','games','proposals','stars','reviews','history','progress','profiles','factors','contacts','library','save_log','notices','reports','badges','earned','scores','audit','recovery_codes','avatars','screenshots','versions','daily_downloads','players']
 async function digest(file){
  const h=crypto.createHash('sha256')
  for await(const b of createReadStream(file))h.update(b)
  return h.digest('hex')
 }
 function blobs(data){
- const set=new Set(data.progress.map(x=>x.digest))
- for(const x of [...data.games,...data.proposals]){
+ const set=new Set(data.progress.concat(data.save_log||[]).map(x=>x.digest))
+ for(const row of data.screenshots||[])set.add(row.digest)
+ for(const x of [...data.games,...data.proposals,...(data.versions||[])]){
   const m=typeof x.listing==='string'?JSON.parse(x.listing):x.listing
   set.add(m.sha256);set.add(m.coverHash)
  }
  return set
 }
-async function snapshot(db,base){
- const dir=path.join(base,'backups'),date=new Date().toISOString().slice(0,10)
+async function snapshot(db,base,manual=false){
+ const dir=path.join(base,'backups'),date=new Date().toISOString().slice(0,10)+(manual?'-'+Date.now():'')
  await fs.mkdir(dir,{recursive:true})
  const output=path.join(dir,date+'.json')
  try{await fs.access(output);return}catch{}
@@ -39,9 +40,10 @@ async function snapshot(db,base){
  }
  await fs.writeFile(output+'.part',JSON.stringify({schema:1,date,data}),{mode:0o600})
  await fs.rename(output+'.part',output)
+ if(manual)console.log(date)
 }
 async function restore(db,base,date){
- if(!/^\d{4}-\d\d-\d\d$/.test(date))throw Error('Use YYYY-MM-DD')
+ if(!/^\d{4}-\d\d-\d\d(-\d{13})?$/.test(date))throw Error('Use YYYY-MM-DD')
  const folder=path.join(base,'backups')
  const {schema,data}=JSON.parse(await fs.readFile(path.join(folder,date+'.json'),'utf8'))
  if(schema!==1)throw Error('Unknown schema')
@@ -53,7 +55,7 @@ async function restore(db,base,date){
    if(!/^[0-9a-f]{64}$/.test(id)||await digest(path.join(folder,'files',id))!==id)throw Error('Missing content')
    await fs.copyFile(path.join(folder,'files',id),path.join(base,'storage',id))
   }
-  for(const t of tables)for(const row of data[t]){
+  for(const t of tables)for(const row of (data[t]||[])){
    if(row.listing&&typeof row.listing!=='string')row.listing=JSON.stringify(row.listing)
    await conn.query('INSERT INTO '+t+' SET ?',row)
   }
