@@ -1,5 +1,5 @@
-#define DOODLE_CONSOLE "0.9.8b"
-#define DOODLE_SYSTEM "0.8.0"
+#define DOODLE_CONSOLE "0.9.8c"
+#define DOODLE_SYSTEM "0.8.1"
 #define DOODLE_EMULATOR "0.5.2"
 #define DOODLE_SDK "0.6.3"
 #define DOODLE_DOO "0.4.0"

@@ -48,7 +48,7 @@ if 'host' in targets:
     if hashlib.sha256(z.read_bytes()).hexdigest().upper()!='EF128016DD1E51C59178C827ED5B8AA3322C57AFA8675D930F8109505542AD74':raise ValueError('WebView2')
     with zipfile.ZipFile(z) as arc:arc.extractall('out/webview')
     for part in ['Core','WinForms']:__import__('shutil').copy2('out/webview/lib/net462/Microsoft.Web.WebView2.'+part+'.dll','out')
-    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo','/target:winexe','/platform:x64','/out:out/browser.exe','/r:out/Microsoft.Web.WebView2.Core.dll','/r:out/Microsoft.Web.WebView2.WinForms.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',r'platform\host\Browser.cs'])
+    run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo','/target:winexe','/platform:x64','/out:out/browser.exe','/r:out/Microsoft.Web.WebView2.Core.dll','/r:out/Microsoft.Web.WebView2.WinForms.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll',r'platform\host\Browser.cs'])
     run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo','/target:winexe',r'/out:out\portal.exe',r'platform\host\Portal.cs'])
     run(['C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo',r'/out:out\packages.exe',r'/resource:platform\host\release.pub,release.pub','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll',r'platform\host\Packages.cs',r'platform\host\Upgrade.cs',r'platform\host\Store.cs',r'platform\host\Cloud.cs',r'platform\host\Live.cs','/r:System.Security.dll'])
     run([gcc/'bin/windres.exe','-Isimulator','simulator/doodle.rc','out/icon.o'])

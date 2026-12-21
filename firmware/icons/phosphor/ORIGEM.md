@@ -15,3 +15,8 @@ Os arquivos SVG são os mesmos desenhos Phosphor Fill/Bold servidos pelo Iconify
 - power-fill.svg → ../power.png — https://api.iconify.design/ph/power-fill.svg?color=%23a35e00&width=256&height=256
 
 Origem/licença: Phosphor Icons, pacote @phosphor-icons/core, licença MIT. Consulte LICENSE-MIT.txt e https://github.com/phosphor-icons/core.
+
+0.9.8c: 22 icones novos (Fill), mesma licenca MIT, rasterizados a 256 px em #a35e00 com rsvg-convert:
+archive, arrows-clockwise, bell, bluetooth, cloud-arrow-up, download-simple, hard-drives, house, info, keyboard,
+magnifying-glass, map-pin, moon, person-simple-circle, sliders-horizontal, sparkle, translate, trophy, user-circle,
+users-three, warning-circle, wifi-high. Fonte: pacote npm @phosphor-icons/core.

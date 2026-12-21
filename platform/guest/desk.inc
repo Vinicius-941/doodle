@@ -25,7 +25,7 @@ bus::Packet request(unsigned cmd,string id=""){
         if(status.u()){pressed=0;s.waitRelease=true;return status;}
     }
 }
-void toast(string n){note=n;noteUntil=now+2.2;}
+void toast(string n){showToast(n);}
 void openTab();
 #include "identity.inc"
 #include "panels.inc"
@@ -156,12 +156,6 @@ void hubDraw(){
     const char* symbols[]={"game-controller","game-controller","image","clock","gear"};
     string right=items.empty()?player(who):std::to_string(s.row+1)+"   /   "+std::to_string(items.size());
     header(symbols[tab],tabName(tab),right);
-    if(confirm){
-        text(actionLabel(op),320,104,size(25,29),c.ink,1,580);
-        text(op==13||op==14?"transfer/"+items.at(s.row)+".dsave":op==4?tr("Use somente um ZIP de origem confiável.","Only use a trusted ZIP."):tr("A versão anterior fica guardada.","The previous version is kept."),320,162,size(18,22),c.detail,1,574);
-        if(op==4)text(tr("A cópia atual permanece nesta pasta.","This installation stays here."),320,198,17,c.detail);
-        key(104,275,"A",tr("Confirmar","Confirm"),180);key(385,275,"B",tr("Cancelar","Cancel"),192);return;
-    }
     key(488,316,"B",tr("Voltar","Back"),136);
 if(tab==4){
         image("firmware/doodle.png",106,166,125,125);
@@ -216,5 +210,8 @@ if(tab==4){
             if(findGame(library,id))key(32,316,"A",tr("Jogar","Play"),185);
         }
     }
-    if(now<noteUntil&&!note.empty()){pill(124,261,392,43,21,c.ink);text(note,320,268,18,c.paper,1,365);}
+    if(confirm){
+        string detail=op==13||op==14?"transfer/"+items.at(s.row)+".dsave":op==4?tr("Use somente um ZIP de origem confiável.","Only use a trusted ZIP."):tr("A versão anterior fica guardada.","The previous version is kept.");
+        modal(actionLabel(op),{detail},{{"A",tr("Confirmar","Confirm")},{"B",tr("Cancelar","Cancel")}},op==17?"cloud-arrow-up":op==18?"download-simple":"archive");
+    }
 }

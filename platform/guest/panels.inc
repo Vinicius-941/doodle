@@ -24,13 +24,14 @@ struct Dashboard {
     void back(){modal=focus=0;page(source,source==Page::Settings?s.category:0);}
     void choose(int n){modal=n;focus=0;accept();}
     bool panel(){
-        return s.page==Page::Account||s.page==Page::System||s.page==Page::Center||s.page==Page::Wizard||
-            s.page==Page::Power||s.page==Page::Tools||s.page==Page::Downloads||s.page==Page::Browser;
+        return s.page==Page::Account||s.page==Page::System||s.page==Page::Power||s.page==Page::Tools||s.page==Page::Browser;
     }
     void update(){
         if(now>=next){
-            bool wasBrowser=browser;int before=state;
+            bool wasBrowser=browser,wasLinked=linked;int before=state;
             read();
+            if(state==3&&before!=3)notify("arrows-clockwise",string(tr("Atualização disponível: ","Update available: "))+version);
+            if(linked&&!wasLinked&&before)notify("user-circle",tr("Conta conectada","Account connected"));
             if(wasBrowser&&!browser){read(21);s.waitRelease=true;}
             if(state==3&&(offer||before==1)&&!scheduled&&(s.page==Page::System||s.page==Page::Home)){
                 if(s.page!=Page::System)go(Page::System);
@@ -49,7 +50,7 @@ struct Dashboard {
         case Page::Wizard:return {tr("Idioma   •   Português","Language   •   English"),string(tr("Região","Region"))+"   •   "+std::vector<string>{"BR","US","PT","GB"}[cfg.region],tr("Entrar ou criar conta","Sign in or register"),tr("Continuar","Continue")};
         case Page::Account:if(linked)return {tr("Minha conta e segurança","My account and security"),tr("Amigos, conquistas e avisos","Friends, achievements and notices"),string(tr("Sincronizar saves   •   ","Sync saves   •   "))+option(sync),tr("Atualizar conexão","Refresh connection"),tr("Sair da conta","Sign out")};
             return {tr("Entrar","Sign in"),tr("Criar conta","Create account"),tr("Usar código de vínculo","Use link code"),tr("Recuperar senha","Recover password")};
-        case Page::System:return {tr("Verificar atualizações","Check for updates"),string(tr("Verificar ao iniciar   •   ","Check at startup   •   "))+option(automatic),scheduled?tr("Cancelar agendamento","Cancel schedule"):tr("Informações do sistema","System information")};
+        case Page::System:return {tr("Verificar atualizações","Check for updates"),string(tr("Verificar ao iniciar   •   ","Check at startup   •   "))+option(automatic),scheduled?tr("Cancelar agendamento","Cancel schedule"):tr("Sobre o console","About this console")};
         case Page::Power:return {tr("Voltar ao menu","Return home"),tr("Fechar Doodle","Close Doodle")};
         case Page::Browser:return {tr("Abrir navegador","Open browser"),tr("Conta Doodle","Doodle Account")};
         case Page::Downloads:return {job?tr("Acompanhar na Loja","View in Store"):tr("Abrir Loja","Open Store"),tr("Atualizações do sistema","System updates")};
@@ -94,7 +95,7 @@ struct Dashboard {
         case Page::System:
             if(n==0){if(state==3||state==8){if(state==8)read(7);choose(1);}else if(state!=1&&state!=4)read(1);}
             if(n==1)read(6);
-            if(n==2){if(scheduled)read(7);else info=!info;}
+            if(n==2){if(scheduled)read(7);else{page(Page::About);return;}}
             break;
         case Page::Tools:read(std::vector<int>{17,15,19,16}[n]);break;
         case Page::Center:
@@ -110,12 +111,18 @@ struct Dashboard {
         }
         accept();
     }
-    bool info=false;
+    bool info=false,nested=false;
     void draw(){
+        if(modal&&!nested){
+            // Design system: the page stays visible under the scrim while a sheet asks the question.
+            const int m=modal,f=focus;modal=0;focus=-1;nested=true;ringOff=true;
+            draw();
+            nested=false;ringOff=false;modal=m;focus=f;footer.clear();
+        }
         auto options=rows();
         bool sys=s.page==Page::System,acc=s.page==Page::Account;
         string name=sys?tr("Sistema","System"):acc?tr("Conta Doodle","Doodle Account"):s.page==Page::Wizard?tr("Boas-vindas","Welcome"):s.page==Page::Browser?tr("Navegador","Browser"):s.page==Page::Power?tr("Energia","Power"):s.page==Page::Downloads?"Downloads":s.page==Page::Tools?tr("Preferências","Preferences"):tr("Acesso rápido","Quick access");
-        header(sys?"gear":acc||s.page==Page::Browser?"globe":"game-controller",name,sys?DOODLE_CONSOLE:username());
+        header(sys?"gear":acc?"user-circle":s.page==Page::Browser?"globe":s.page==Page::Power?"power":s.page==Page::Tools?"sliders-horizontal":"game-controller",name,sys?DOODLE_CONSOLE:username());
         string detail;
         if(sys){
             detail=state==1?tr("Verificando…","Checking…"):state==4?tr("Baixando atualização…","Downloading update…"):
@@ -134,25 +141,25 @@ struct Dashboard {
         if(modal==3)detail=tr("Desconectar todos os perfis?","Sign out all profiles?");
         if(modal==5)detail=tr("Fechar o console?","Close console?");
         if(modal){
-            pill(50,68,540,220,26,c.shade);
-            text(detail,320,80,24,c.ink,1,508);
-            if(modal==4)text(tr("Use Vincular console no portal","Open Link console on the website"),320,116,16,c.detail);
+            scrim();fill(96,62,448,236,26,c.ink,.12);fill(96,56,448,236,26,c.paper,1);
+            text(detail,320,74,size(24,28),c.ink,1,400);
+            if(modal==4)text(tr("Use Vincular console no portal","Open Link console on the website"),320,110,size(16,20),c.detail,1,400);
         }else if(!detail.empty()){
             text(detail,320,76,size(22,25),c.ink,1,562);
             if(sys)text(checked.empty()?tr("Sem verificação recente","Not checked yet"):tr("Última verificação   ","Last check   ")+checked,320,112,17,c.detail);
         }
         int n=int(options.size()),pitch=n>5?38:n>4?39:n==4?50:46;
-        int y=modal?(n==2?153:124):sys?150:detail.empty()?63+(235-pitch*n)/2:110+(194-pitch*n)/2;
+        int y=modal?(n==2?160:128):sys?150:detail.empty()?63+(235-pitch*n)/2:110+(194-pitch*n)/2;
         for(int i=0;i<n;i++){
-            bool on=focus==i;int x=modal?77:43;
-            pill(x,y,640-2*x,pitch-4,15,on?c.selected:modal?c.paper:c.shade,on?1:.69);
+            bool on=focus==i;int x=modal?116:43;
+            pill(x,y,640-2*x,pitch-4,15,on?c.selected:c.shade,on?1:modal?.6:.69);
             text(options[i],320,y+(pitch-4-size(19,22))/2-3,size(19,22),on?c.onSelected:c.ink,1,607-2*x);
             y+=pitch;
         }
         string action=tr("Selecionar","Select");
         if(focus>=0&&focus<n){
             if(modal||acc||s.page==Page::Browser||s.page==Page::Power)action=options[focus];
-            if(sys&&!modal)action=!focus?tr("Verificar","Check"):focus==1?tr("Alterar","Change"):scheduled?tr("Cancelar","Cancel"):tr("Detalhes","Details");
+            if(sys&&!modal)action=!focus?tr("Verificar","Check"):focus==1?tr("Alterar","Change"):scheduled?tr("Cancelar","Cancel"):tr("Abrir","Open");
             if(sys&&!modal&&!focus&&(state==3||state==8))action=tr("Atualizar","Update");
             if(s.page==Page::Tools||(acc&&!modal&&linked&&focus==2))action=tr("Alterar","Change");
         }

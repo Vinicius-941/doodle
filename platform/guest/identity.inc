@@ -37,6 +37,12 @@ string letterAt(int i){
     }
     return " ";
 }
+void editName(){
+    editMode=1;kb.glyph="text-aa";
+    kb.open(tr("Nome do perfil","Profile name"),draft.name,12,[](const string& v){
+        string t=v;while(!t.empty()&&t.back()==' ')t.pop_back();t.erase(0,t.find_first_not_of(' '));draft.name=t;
+    },false,true);
+}
 void useProfile(){
     request(1,std::to_string(s.row));fetch();console::loadPlayer();s.waitRelease=true;
     page(Page::Home);dock=false;accept();
@@ -61,27 +67,16 @@ void profileInput(int dx,int dy){
         if(down(BTN_A))openOnline();
         return;
     }
-    if(editMode==2){
-        if(down(BTN_B)){editMode=1;return;}
-        letter=wrap(letter/10+dy,4)*10+wrap(letter%10+dx,10);
-        if(down(BTN_A)&&letter==37){alphabet=wrap(alphabet+1,3);return;}
-        if(down(BTN_A)&&letter==39){editMode=1;return;}
-        if(down(BTN_A)&&letter==38&&!draft.name.empty()){
-            auto j=draft.name.size()-1;while(j&&((unsigned char)draft.name[j]&192)==128)--j;draft.name.erase(j);
-        }
-        if(down(BTN_A)&&letter<37&&glyphCount(draft.name)<12){draft.name+=letter==36?string(" "):letterAt(letter);if(glyphCount(draft.name)==1)alphabet=1;}
-        return;
-    }
     if(editMode){
         if(down(BTN_B)){editMode=0;return;}
         field=wrap(field+dy,4);bool a=down(BTN_A);
-        if(field==0&&a){editMode=2;letter=alphabet=0;return;}
+        if(field==0&&a){editName();return;}
         if(field==1)draft.face=wrap(draft.face+dx+int(a),8);
         if(field==2)draft.tint=wrap(draft.tint+dx+int(a),8);
         if(field==3&&a){
             while(!draft.name.empty()&&draft.name.back()==' ')draft.name.pop_back();
             draft.name.erase(0,draft.name.find_first_not_of(' '));
-            if(draft.name.empty()){editMode=2;field=0;return;}
+            if(draft.name.empty()){field=0;editName();return;}
             bus::Packet p;p.u(12);p.s(std::to_string(draft.face)+std::to_string(draft.tint)+draft.name);p.u(s.row);
             console::rpc(bus::DeskOp,p);editMode=0;fetch();useProfile();
         }
@@ -92,7 +87,7 @@ void profileInput(int dx,int dy){
     if(down(BTN_B)){page(Page::Home);return;}
     if(down(BTN_A)&&(profileAction||!people[s.row].exists)){
         draft=people[s.row];if(draft.name.empty()&&draft.exists)draft.name=player(s.row);
-        editMode=draft.exists?1:2;alphabet=letter=field=0;return;
+        field=0;if(draft.exists)editMode=1;else editName();return;
     }
     if(down(BTN_A))useProfile();
 }
@@ -111,17 +106,7 @@ void profileDraw(){
         if(onlinePage==3)text(tr("Em Progresso, exporte antes de enviar ou baixar.","Export in Saves before uploading or downloading."),320,277,16,c.detail);
         key(25,315,"A",tr("Atualizar","Refresh"),230);key(460,315,"B",tr("Voltar","Back"),156);return;
     }
-    if(editMode==2){
-        header("text-aa",tr("Nome do perfil","Profile name"),std::to_string(glyphCount(draft.name))+" / 12");
-        pill(102,65,436,43,20,c.shade);text(draft.name+"_",320,70,22,c.ink,1,412);
-        for(int j=0;j<40;j++){
-            int x=50+j%10*60,y=120+j/10*44;
-            bool on=letter==j;auto str=j==37?string("Aa"):j==38?string("<-"):j==39?string("OK"):j==36?string(" "):letterAt(j);
-            pill(x-26,y,52,39,12,on?c.selected:c.shade,on?1:.52);
-            text(str==" "?tr("Esp.","Space"):str,x,y+4,21,on?c.onSelected:c.ink,1,49);
-        }
-        key(30,315,"A",letter==39?tr("Pronto","Done"):letter==38?tr("Apagar","Delete"):letter==37?tr("Alfabeto","Alphabet"):tr("Inserir","Insert"),260);key(448,315,"B",tr("Voltar","Back"),156);
-    }else if(editMode){
+    if(editMode){
         header("palette",tr("Meu perfil","My profile"));
         pill(26,82,214,209,27,c.shade);avatar(133,166,draft,124);
         text(draft.name,133,240,size(21,24),c.ink,1,188);
@@ -151,7 +136,6 @@ void profileDraw(){
         }
         string act=!people[s.row].exists?tr("Criar","Create"):profileAction?tr("Editar","Edit"):tr("Usar","Use");
         key(27,315,"A",act,176);
-        if(people[s.row].exists){pill(222,305,190,41,18,c.selected);text(act,317,312,19,c.onSelected);}
         key(484,315,"B",tr("Voltar","Back"),139);
     }
 }

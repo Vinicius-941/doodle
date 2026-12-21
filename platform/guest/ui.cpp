@@ -8,10 +8,11 @@
 #include <utility>
 #include <sstream>
 #include <map>
+#include <cstdlib>
 
 namespace ui {
 namespace {
-enum class Page { Home, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity, Hub, Online, Devices, Account, System, Tools, Wizard, Center, Power, Downloads, Storage, Messages, Browser, Keyboard };
+enum class Page { Home, Details, Delete, Settings, Clock, Calendar, Sound, Controls, Access, Activity, Hub, Online, Devices, Account, System, Tools, Wizard, Center, Power, Downloads, Storage, Messages, Browser, Keyboard, About };
 struct Usage {
     uint64_t milliseconds=0, order=0, sessions=0, longest=0;
     bool favorite=false;
@@ -57,7 +58,14 @@ Colors colors() {
 }
 Colors c{};
 const char* tr(const char* pt, const char* en) { return cfg.english ? en : pt; }
-int size(int normal, int large) { return cfg.large ? large : normal; }
+// Design system: seven-step type scale (16 17 18 20 24 27 30); large text adds 4 px everywhere.
+// size() is also used for row counts, offsets and character limits: only font sizes (14-30 px) snap.
+int size(int normal, int large) {
+    if(normal<14||normal>30)return cfg.large?large:normal;
+    static const int scale[]={16,17,18,20,24,27,30};
+    int v=16;for(int t:scale)if(std::abs(t-normal)<std::abs(v-normal))v=t;
+    return cfg.large?v+4:v;
+}
 bool down(int b) { return (pressed & (1u << b)) != 0; }
 int wrap(int n, int count) { return (n % count + count) % count; }
 bool muteUI=false;
@@ -81,20 +89,55 @@ void page(Page next, int row=0) {
 
 // Round only the outer corners of keycaps and focus marks. Covers keep their
 // native aspect ratio; all text is measured and drawn by the same renderer.
-void pill(double x,double y,double w,double h,int r,int rgb,double opacity=1){
+void fill(double x,double y,double w,double h,int r,int rgb,double opacity){
     bus::Draw d{bus::Round};d.x=x;d.y=y;d.w=w;d.h=h;d.other=r;d.color=rgb;d.alpha=opacity;console::draw(d);
 }
+// Design system: six radii (4 10 14 18 26 pill) and a 2.5 px ink focus ring on every focused surface,
+// so focus never depends on the honey colour alone.
+bool ringOff=false;
+void pill(double x,double y,double w,double h,int r,int rgb,double opacity=1){
+    const double side=std::min(w,h);
+    if(r>0){
+        if(r*2>=side-2)r=int(side/2+.5);
+        else{static const int radii[]={4,10,14,18,26};int best=4;for(int v:radii)if(std::abs(v-r)<std::abs(best-r))best=v;r=best;}
+    }
+    if(!ringOff&&rgb==c.selected&&opacity>.99&&side>=30&&w<600)fill(x-2.5,y-2.5,w+5,h+5,r?r+2:0,c.ink,1);
+    fill(x,y,w,h,r,rgb,opacity);
+}
+void scrim(){fill(0,0,640,360,0,c.ink,cfg.contrast?.6:.45);}
+void sheet(int y,int h){scrim();fill(60,y+6,520,h,26,c.ink,.13);fill(60,y,520,h,26,c.paper,1);}
 void wash(int y,int h,int from,int to){
     bus::Draw d{bus::Gradient};d.y=y;d.w=640;d.h=h;d.color=from;d.other=to;console::draw(d);
 }
 void tile(int x, int y, int w, int h, int rgb, double opacity=1) {
     pill(x,y,w,h,10,rgb,opacity);
 }
+// Design system: the footer legend is laid out once per frame. Keys start at x = 32 with 22 px gaps,
+// B is always right-aligned at x = 608 and destructive actions get an ink keycap.
+struct FooterKey{string letter,label;int width;};
+std::vector<FooterKey> footer;
+bool destructive(const string& l){
+    static const char* words[]={"Remover","Remove","Excluir","Delete","Apagar","Sair da conta","Sign out","Fechar Doodle","Close Doodle","Desinstalar","Uninstall","Cancelar download","Cancel download"};
+    for(auto w:words)if(l==w)return true;
+    return false;
+}
+int glyphs(const string& v){int n=0;for(unsigned char b:v)if((b&192)!=128)++n;return n;}
+int keyWidth(const FooterKey& k){const int h=cfg.large?28:24;return std::min(k.width,h+10+int(glyphs(k.label)*size(17,20)*.56));}
+void keycap(int x,int y,const string& letter,const string& label,int width){
+    const int h=cfg.large?28:24;const bool danger=destructive(label);
+    tile(x,y,h,h,danger?c.ink:c.selected);
+    text(letter,x+h/2,y,size(17,20),danger?c.paper:c.onSelected,1,h-2);
+    text(label,x+h+8,y-1,size(17,20),c.ink,0,std::max(20,width-h-8));
+}
 void key(int x, int y, string letter, string label, int width) {
-    const int h = size(24,28);
-    tile(x,y,h,h,c.selected);
-    text(letter,x+h/2,y,size(17,20),c.onSelected,1,h-2);
-    text(label,x+h+8,y-1,size(17,20),c.ink,0,width-h-8);
+    if(y>=295){footer.push_back({letter,label,width});return;}
+    keycap(x,y,letter,label,width);
+}
+void drawFooter(){
+    int x=32;const FooterKey* back=nullptr;
+    for(auto& k:footer){if(k.letter=="B"){back=&k;continue;}int w=keyWidth(k);keycap(x,316,k.letter,k.label,w+6);x+=w+22;}
+    if(back){int w=keyWidth(*back);keycap(608-w,316,"B",back->label,w+6);}
+    footer.clear();
 }
 void header(const char* symbol, string name, string right={}) {
     wash(0,66,c.shade,c.paper);pill(24,11,44,44,18,0xffffff);
@@ -140,8 +183,12 @@ const char* action(const Game& g) {
 }
 void lines(string,int,int,int,int);
 bus::Packet request(unsigned,string);
+#include "design.inc"
 #include "shop.inc"
 #include "desk.inc"
+bool quietMode(){return dash.quiet;}
+string clockText(){auto t=timeOfDay(localTime());t.erase(5,3);return t;}
+#include "centers.inc"
 void carouselInput(int horizontal) {
     const int count=int(library.size())+3;
     if (!count) return;
@@ -204,8 +251,9 @@ void carousel() {
 
 void activityInput(int dx,int dy) {
     if(down(BTN_B)) { page(Page::Home); return; }
-    if(dx) {
-        int view=wrap((storageView?2:favoritesOnly?1:0)+(dx?dx:1),3);storageView=view==2;favoritesOnly=view==1;
+    const int step=tabStep()+dx;
+    if(step) {
+        int view=wrap((storageView?2:favoritesOnly?1:0)+step,3);storageView=view==2;favoritesOnly=view==1;
         refreshActivity();
         s.row=0;
         click();
@@ -215,31 +263,48 @@ void activityInput(int dx,int dy) {
     if(dy){s.row=wrap(s.row+dy,int(recent.size()));click();}
     if(down(BTN_A)) {
         const auto& id=recent[s.row];
+        if(storageView){s.detailId=id;page(Page::Details);accept();return;}
         for(int i=0;i<int(library.size());++i)if(library[i].id==id)s.home=i;
         page(Page::Home);
         launch(id);
     }
 }
 void activity() {
-    header("clock",storageView?tr("Armazenamento","Storage"):favoritesOnly?tr("Favoritos","Favorites"):tr("Recentes","Recent"),
+    // Design system: Recentes / Favoritos / Armazenamento are tabs switched with L / R (or left / right).
+    header(storageView?"hard-drives":"clock",storageView?tr("Armazenamento","Storage"):favoritesOnly?tr("Favoritos","Favorites"):tr("Recentes","Recent"),
         storageView?bytes(2048000000u-std::min(2048000000u,storageUsed))+tr(" livres"," free"):tr("Tempo de jogo","Time played"));
+    tabs({tr("Recentes","Recent"),tr("Favoritos","Favorites"),tr("Armazenamento","Storage")},storageView?2:favoritesOnly?1:0,74);
     const int count=int(recent.size());
-    if(!count)text(favoritesOnly?tr("Escolha Favoritar na ficha.","Select Favorite in game details."):
-        tr("Abra um jogo para começar.","Launch a game to get started."),320,159,size(20,24),c.detail);
-    const int first=std::clamp(s.row-2,0,std::max(0,count-5));
-    for(int i=first;i<std::min(count,first+5);++i){
+    int top=120;
+    if(storageView){
+        // stacked bar of the 2,048 GB quota, one segment per game, darkest first
+        uint64_t used=0;for(auto& g:library)used+=g.bytes;
+        text(bytes(uint32_t(std::min<uint64_t>(used,4000000000u)))+tr(" usados por "," used by ")+std::to_string(library.size())+tr(" jogos"," games"),28,114,size(17,20),c.ink,0,380);
+        fill(28,142,584,14,7,c.shade,1);
+        const int tones[]={c.ink,c.detail,c.accent};double x=28;
+        for(int i=0;i<count&&i<12;i++){auto* g=findGame(library,recent[i]);if(!g||!g->bytes)continue;
+            double w=std::max(6.,584.*g->bytes/2048000000.);if(x+w>612)w=612-x;if(w<=0)break;fill(x,142,w,14,7,tones[i%3],1);x+=w+2;}
+        top=168;
+    }
+    if(!count)text(favoritesOnly?tr("Escolha Favoritar na ficha do jogo.","Select Favorite in game details."):
+        tr("Abra um jogo para começar.","Launch a game to get started."),320,top+40,size(20,24),c.detail);
+    const int visible=storageView?3:4;
+    const int first=std::clamp(s.row-1,0,std::max(0,count-visible));
+    const int tones[]={c.ink,c.detail,c.accent};
+    for(int i=first;i<std::min(count,first+visible);++i){
         const auto& id=recent[i];
         auto* g=findGame(library,id);
         if(!g)continue;
-        int y=66+(i-first)*47;
-        if(i==s.row)tile(28,y,584,44,c.selected);
-        int color=i==s.row?c.onSelected:c.ink;
-        image(cover(*g,false),71,y+22,64,36);
-        text(title(*g),116,y+6,size(19,22),color,0,333);
-        text(storageView?bytes(g->bytes):duration(usage.at(id).milliseconds),600,y+7,size(18,21),color,2,143);
+        int y=top+(i-first)*(storageView?46:47);
+        const bool on=i==s.row;
+        pill(28,y,584,42,14,on?c.selected:c.shade,on?1:.37);
+        int color=on?c.onSelected:c.ink;
+        if(storageView){fill(41,y+14,14,14,7,tones[i%3],1);}
+        else{fill(38,y+4,64,34,6,0xffffff,1);image(cover(*g,false),70,y+21,60,32);}
+        text(title(*g),storageView?66:116,y+9,size(18,22),color,0,333);
+        text(storageView?bytes(g->bytes):duration(usage.at(id).milliseconds),598,y+10,size(17,20),color,2,143);
     }
-    if(count)key(32,316,"A",tr("Jogar","Play"),150);
-    text("<   "+string(tr("Alternar lista","Switch list"))+"   >",320,315,size(18,21),c.ink);
+    if(count)key(32,316,"A",storageView?tr("Ficha","Details"):tr("Jogar","Play"),150);
     key(493,316,"B",tr("Voltar","Back"),133);
 }
 void lines(string value, int y, int limit, int rows, int font) {
@@ -295,27 +360,23 @@ void detailsInput(int delta) {
 void details() {
     const auto* game = findGame(library,s.detailId);
     if (!game) { page(Page::Home); return; }
-    const bool installed = findGame(library,s.detailId)!=nullptr;
-    if (s.page==Page::Delete) {
-        image(cover(*game,false),320,80,180,99);
-        text(tr("Remover o jogo?","Remove this game?"),320,154,size(26,31),c.ink);
-        text(title(*game),320,200,size(21,24),c.ink,1,570);
-        text(tr("Seus dados salvos serão mantidos.","Your saves will be kept."),320,242,size(18,21),c.detail);
-        key(119,302,"A",tr("Remover","Remove"),192);
-        key(368,302,"B",tr("Cancelar","Cancel"),192);
-        return;
-    }
+    const bool asking = s.page==Page::Delete;
     wash(0,180,c.shade,c.paper);
     pill(-44,-140,305,305,150,c.accent,.24);
     pill(24,25,236,138,19,c.ink,.10);
     pill(24,18,236,138,19,0xffffff);
     image(cover(*game,false),142,87,218,123);
-    text(title(*game),279,35,size(26,30),c.ink,0,336);
-    string info=metadata(*game);
+    text(title(*game),279,30,size(26,30),c.ink,0,336);
     auto it=usage.find(game->id);
-    if(it!=usage.end()&&it->second.order)
-        text(string(tr("Tempo de jogo","Time played"))+"  "+duration(it->second.milliseconds),280,114,size(16,19),c.detail,0,328);
-    text(info,280,82,size(17,20),c.detail,0,325);
+    const bool played=it!=usage.end()&&it->second.order;
+    if(played&&it->second.favorite){fill(228,18,32,32,16,0xffffff,1);image(icon("sparkle"),244,34,20,20);}
+    const std::pair<string,string> chips[]={{tr("Versão","Version"),game->version.empty()?"—":game->version},{tr("Tamanho","Size"),game->bytes?bytes(game->bytes):"—"},
+        {tr("Tempo","Time"),played?duration(it->second.milliseconds):"—"},{tr("Sessões","Sessions"),played?std::to_string(it->second.sessions):"0"}};
+    for(int i=0;i<4;i++){
+        const int x=279+(i%2)*168,y=76+(i/2)*44;
+        pill(x,y,160,38,14,c.shade,.7);
+        text(chips[i].first,x+12,y+10,size(16,18),c.detail,0,70);text(chips[i].second,x+148,y+9,size(17,20),c.ink,2,90);
+    }
     lines(game->description,177,size(57,48),3,size(18,21));
     string actions[]={tr("Jogar","Play"),usage[s.detailId].favorite?tr("Desfavoritar","Unfavorite"):tr("Favoritar","Favorite"),tr("Remover","Remove")};
     for(int i=0;i<3;i++){
@@ -323,6 +384,16 @@ void details() {
         text(actions[i],121+i*199,256,size(19,22),i==s.row?c.onSelected:c.ink,1,179);
     }
     key(28,316,"A",actions[s.row],288);key(475,316,"B",tr("Voltar","Back"),148);
+    if(asking){
+        // Design system: confirmations are modal sheets over the scrim, so the game stays in view.
+        footer.clear();sheet(52,228);
+        pill(248,70,144,81,10,0xffffff);image(cover(*game,false),320,110,136,77);
+        text(tr("Remover o jogo?","Remove this game?"),320,160,size(27,31),c.ink);
+        text(title(*game),320,198,size(20,24),c.ink,1,480);
+        text(tr("Seus dados salvos serão mantidos.","Your saves will be kept."),320,232,size(16,20),c.detail,1,480);
+        key(119,316,"A",tr("Remover","Remove"),192);
+        key(368,316,"B",tr("Cancelar","Cancel"),192);
+    }
 }
 
 std::tm localTime() {
@@ -440,7 +511,7 @@ void settingsInput(int dx,int dy) {
             if(s.row==9){tab=0;openTab();return;}
             if(s.row==10){storageView=true;favoritesOnly=false;refreshActivity();page(Page::Activity);return;}
             if(s.row==11){dash.go(Page::Tools);return;}
-            if(s.row==12){dash.go(Page::Downloads);return;}
+            if(s.row==12){downloadsBack=Page::Settings;page(Page::Downloads);return;}
             if(s.row==13){dash.go(Page::Power);return;}
             if(s.row==14){dash.go(Page::System);return;}
             if(s.row>=6){scanRadio(s.row-6);return;}
@@ -521,7 +592,7 @@ Option setting(int i) {
 }
 void settings() {
     switch (s.page) {
-    case Page::Settings:header("gear",tr("Configurações","Settings"),"Sistema " DOODLE_SYSTEM);break;
+    case Page::Settings:header("gear",tr("Configurações","Settings"));break;
     case Page::Clock:header("clock",tr("Data e hora","Date and time"));break;
     case Page::Calendar:header("clock",tr("Ajuste manual","Set manually"),date(s.edit)+"  "+timeOfDay(s.edit));break;
     case Page::Sound:header("speaker-high",tr("Áudio","Audio"));break;
@@ -544,7 +615,7 @@ void settings() {
         const int color=focus?c.onSelected:c.ink;
         pill(27,y,582,pitch-4,14,focus?c.selected:c.shade,focus?1:.37);
         if(s.page==Page::Settings){
-            const char* symbols[]={"text-aa","globe","clock","speaker-high","game-controller","palette","globe","speaker-high","globe","game-controller","image","palette","globe","power","gear"};
+            const char* symbols[]={"translate","map-pin","clock","speaker-high","game-controller","person-simple-circle","wifi-high","bluetooth","user-circle","users-three","hard-drives","sliders-horizontal","download-simple","power","gear"};
             pill(35,y+(pitch-4)/2-15,30,30,12,0xffffff);
             image(icon(symbols[i]),50,y+(pitch-4)/2,21,21);
         }else if(focus)pill(37,y+(pitch-17)/2,4,14,2,color);
@@ -606,7 +677,9 @@ void recordPlay(const string& id,double seconds) {
     saveConfig();
 }
 #include "quick.inc"
+string errorShown;
 void frame() {
+    footer.clear();
     if (s.since<0) s.since=now;
     if (s.boot && !cfg.reduce && !pressed && now-s.since<1.37) {
         clear(colors().paper);
@@ -617,7 +690,7 @@ void frame() {
     try{
         if(s.boot){
             s.boot=false;dash.read();
-            if(!dash.setup&&s.page==Page::Home){dash.go(Page::Wizard);s.waitRelease=true;}
+            if(!dash.setup&&s.page==Page::Home)wizStart();
         }
         dash.update();
         if(job&&s.page!=Page::Online)onlineInput(0,0);
@@ -627,7 +700,7 @@ void frame() {
         if (down(BTN_B)||down(BTN_A)||down(BTN_HOME)) error.clear();
     } else if (down(BTN_HOME)) {
         dock=false;s.holdHome=now;
-        if(s.page==Page::Center)page(Page::Home);else{dash.go(Page::Center);dash.source=Page::Home;}
+        if(s.page==Page::Center)page(Page::Home);else{dash.go(Page::Center);dash.source=Page::Home;centerFocus=0;}
     } else if (s.holdHome>=0 && (held & (1u<<BTN_HOME))) {
         if (now-s.holdHome>=1.4) {dash.go(Page::Power);dash.source=Page::Home;s.holdHome=-1;}
     } else if (!s.waitRelease) {
@@ -635,7 +708,14 @@ void frame() {
         const int b=navigation();
         const int dx=(b==BTN_RIGHT)-(b==BTN_LEFT);
         const int dy=(b==BTN_DOWN)-(b==BTN_UP);
-        if(dash.panel()){try{dash.input(dx,dy);}catch(const std::exception& e){error=e.what();}}
+        if(down(BTN_B))backTone();
+        if(kb.active)kb.input(dx,dy);
+        else if(s.page==Page::Messages)messagesInput(dx,dy,[]{page(Page::Center);});
+        else if(s.page==Page::Center)centerInput(dx,dy);
+        else if(s.page==Page::Downloads)downloadsInput(dx,dy);
+        else if(s.page==Page::Wizard)wizardInput(dx,dy);
+        else if(s.page==Page::About)aboutInput();
+        else if(dash.panel()){try{dash.input(dx,dy);}catch(const std::exception& e){error=e.what();}}
         else if(s.page==Page::Online)onlineInput(dx,dy);
         else if(s.page==Page::Hub)hubInput(dx,dy);
         else if(s.page==Page::Home&&(dock||dy))dockInput(dx,dy);
@@ -650,11 +730,19 @@ void frame() {
         image("firmware/doodle.png",320,64,93,93);
         text(tr("Atenção","Notice"),320,123,size(28,33),c.ink);
         lines(error,181,size(54,43),4,size(18,22));
+        if(errorShown!=error){errorShown=error;errorTone();}
         key(249,309,"A",tr("Entendi","Dismiss"),174);
+        drawFooter();
         return;
     }
     clear(c.paper);
-    if(dash.panel())dash.draw();
+    if(kb.active)kb.draw();
+    else if(s.page==Page::Messages)messagesDraw();
+    else if(s.page==Page::Center)centerDraw();
+    else if(s.page==Page::Downloads)downloadsDraw();
+    else if(s.page==Page::Wizard)wizardDraw();
+    else if(s.page==Page::About)aboutDraw();
+    else if(dash.panel())dash.draw();
     else if (s.page==Page::Home) carousel();
     else if(s.page==Page::Online)onlineDraw();
     else if(s.page==Page::Hub)hubDraw();
@@ -662,6 +750,8 @@ void frame() {
     else if (s.page==Page::Details || s.page==Page::Delete) details();
     else if(s.page==Page::Devices)radioDraw();
     else settings();
+    drawFooter();
+    drawToast();
     if(dash.dim)pill(0,0,640,360,0,0x201300,.23);
 }
 } // namespace ui
